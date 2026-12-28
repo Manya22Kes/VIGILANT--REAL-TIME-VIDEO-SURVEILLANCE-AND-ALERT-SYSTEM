@@ -70,7 +70,7 @@ It's a three-service stack: a Python service that runs a custom-trained YOLOv8 p
 - 📱 **SMS alerts** — HIGH alerts can be texted to up to several phones through textbee.dev, with an on/off switch, a test button and quota protection. See [SMS alerts](#-sms-alerts-textbeedev).
 - 📜 **Alert history** — every flagged event is logged with a timestamp, type, confidence, detection count, dwell time, and a linked snapshot. Snapshots download with the right file extension (jpg, png, webp or gif, matching the real image) so they open in any viewer, and the whole history exports to CSV.
 - 📊 **Model stats** — live alert breakdown plus the trained model's actual validation metrics.
-- 🔑 **Single-admin auth** — a password-gated login controls who can reconfigure the zone, change settings and use SMS controls; everything else stays read-only without a login.
+- 🔑 **Single-admin auth** — a password-gated login is required for everything: the live feed, alerts, snapshots, stats and settings. Two-factor login is supported, and required in production.
 
 ---
 
@@ -79,7 +79,7 @@ It's a three-service stack: a Python service that runs a custom-trained YOLOv8 p
 | Layer                 | Stack                                                       |
 | :-------------------- | :---------------------------------------------------------- |
 | **Inference service** | Python, FastAPI, Ultralytics YOLOv8, Pillow                 |
-| **Backend**           | Node.js, Express, better-sqlite3, JWT + bcrypt              |
+| **Backend**           | Node.js, Express, better-sqlite3, cookie sessions + bcrypt  |
 | **Frontend**          | React 19, TypeScript, Vite, Tailwind CSS, React Three Fiber |
 | **Notifications**     | textbee.dev SMS gateway (an Android phone sends the texts)  |
 
@@ -107,7 +107,7 @@ Run the three services in order — each one depends on the one before it.
 ```bash
 cd inference-service
 pip install -r requirements.txt
-uvicorn main:app --host 0.0.0.0 --port 8001
+uvicorn main:app --host 127.0.0.1 --port 8001
 ```
 
 The trained weights ship in the repo at `inference-service/models/best.pt` and load automatically. Confirm it's up:
@@ -130,8 +130,8 @@ cp .env.example .env
 
 Open `.env` and set:
 
-- `ADMIN_PASSWORD` — the single admin password (hashed with bcrypt at startup, never compared in plaintext). Login is disabled until this is set.
-- `ADMIN_JWT_SECRET` — a long random string used to sign login tokens, e.g. `openssl rand -hex 32`.
+- `ADMIN_PASSWORD` — the single admin password, 12 to 72 characters, e.g. from `openssl rand -base64 24`. The server does not start without it, or if it appears in known data breaches.
+- `ADMIN_TOTP_SECRET` — two-factor login for your authenticator app. Create one with `npm run totp:new`. Optional in development, required when `NODE_ENV=production`.
 
 Then start it:
 
@@ -171,15 +171,20 @@ Backend (`server/.env`):
 | `CROWD_MIN_CONSECUTIVE_FRAMES` | `2`               | Frames in a row the crowd must be seen before alerting |
 | `INFERENCE_IMGSZ`        | `640`                   | Image size the models run at: 640, 960 or 1280 (live-adjustable) |
 | `DENSE_COUNTING`         | `1`                     | `1` = tiled re-scan when a scene already has several people (live-adjustable) |
-| `CORS_ORIGIN`            | `http://localhost:5173` | Allowed frontend origin                             |
-| `ADMIN_PASSWORD`         | _(none)_                | Admin password — required for login                 |
-| `ADMIN_JWT_SECRET`       | _(none)_                | Secret used to sign login JWTs                      |
+| `CORS_ORIGIN`            | `http://localhost:5173` | Allowed frontend origins, comma separated, exact match. No default in production |
+| `ADMIN_PASSWORD`         | _(none)_                | Admin password, 12 to 72 characters. Required       |
+| `ADMIN_TOTP_SECRET`      | _(none)_                | Two-factor secret. Required in production           |
+| `HOST`                   | `127.0.0.1`             | Address the API listens on (`0.0.0.0` = all network interfaces) |
+| `TRUST_PROXY`            | `0`                     | Number of reverse proxies in front of the API       |
+| `INFERENCE_API_KEY`      | _(none)_                | Shared secret, needed when the inference service runs on another machine |
+| `SNAPSHOT_QUOTA_MB`      | `2048`                  | Snapshots stop being saved at this size; alerts are still logged |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | _(off)_ | Cloudflare Turnstile captcha on the login form |
 
-The SMS variables (`TEXTBEE_API_KEY`, `SMS_RECIPIENTS` and friends) are listed in [SMS alerts](#-sms-alerts-textbeedev). The inference service has its own optional environment variables: `MODEL_PATH`, `WEAPON_MODEL_PATH`, `WEAPON_CLASS_NAMES`, `DENSE_TRIGGER` and `WEAPON_MAX_FRAME_FRACTION` (see [Weapon detection](#-weapon-detection)).
+The SMS variables (`TEXTBEE_API_KEY`, `SMS_RECIPIENTS` and friends) are listed in [SMS alerts](#-sms-alerts-textbeedev). The inference service has its own optional environment variables: `MODEL_PATH`, `WEAPON_MODEL_PATH`, `WEAPON_CLASS_NAMES`, `DENSE_TRIGGER`, `INFERENCE_API_KEY` and `WEAPON_MAX_FRAME_FRACTION` (see [Weapon detection](#-weapon-detection)).
 
 ## 🎚️ Live settings, crowd alerts and CSV export
 
-- **Live settings.** The Live Feed tab has sliders for person, crowd-counting and weapon confidence, alert cooldown and crowd threshold, plus the detection size. Changes apply on the next frame and are saved in the database across restarts. `GET /api/settings` is public; `POST /api/settings` needs the admin token. The env values above are only the starting defaults.
+- **Live settings.** The Live Feed tab has sliders for person, crowd-counting and weapon confidence, alert cooldown and crowd threshold, plus the detection size. Changes apply on the next frame and are saved in the database across restarts. The env values above are only the starting defaults.
 - **Crowd alerts.** When `crowdThreshold` or more people are in view (anywhere in the frame, counted at the lower crowd confidence) for 2 frames in a row, a `crowd` alert is logged: MEDIUM at the threshold, HIGH at double. Weaker detections that only count towards the crowd are drawn faint.
 - **Dense crowd counting.** Once a frame already has `DENSE_TRIGGER` people (default `8`), the service re-scans it in overlapping tiles, removes boxes cut by tile borders and oversized "group boxes", and merges the results. On a photo of about 50 people it found 14 instead of 10 (22 with the crowd slider at 0.2) and changed nothing on two normal-density photos. It cannot see people whose bodies are hidden (only heads visible) and those frames are slower; switch it off with the checkbox.
 - **Faster capture.** Each frame is sent as soon as the previous result returns, instead of on a fixed 1.2 s timer.
@@ -198,7 +203,7 @@ A second, separately trained YOLOv8 model detects weapons. It is **optional**: p
 - Training script and dataset layout: see the separate `weapon_training` package.
 
 > [!NOTE]
-> Inference service accepts `MODEL_PATH` and `MODEL_DOWNLOAD_URL` if you'd rather fetch weights from a remote URL (e.g. a GitHub release) instead of committing them locally.
+> Inference service accepts `MODEL_PATH` and `MODEL_DOWNLOAD_URL` if you'd rather fetch weights from a remote URL (e.g. a GitHub release) instead of committing them locally. The URL must be https, and `MODEL_SHA256` (or `WEAPON_MODEL_SHA256`) must hold the file's checksum, because a `.pt` file can run code when it is loaded.
 
 ---
 
@@ -228,7 +233,7 @@ SMS_RECIPIENTS=+919876543210,+919812345678
 - **Mind the free plan:** 50 SMS a day and 300 a month, one per recipient. The severity filter, cooldown and daily cap exist so a noisy camera cannot use the quota in minutes. Weapon alerts are always HIGH, so the default sends those plus severe crowds and intrusions; set `SMS_MIN_SEVERITY=LOW` to text everything.
 - Messages are one plain-text line, for example `VIGILANT HIGH alert: Weapon detected (72%) at 22:10.` They contain no image or link.
 - SMS never slows detection: it is sent in the background and a failure (wrong key, phone offline, plan limit) only logs a warning on the server. The daily counter is kept in memory, so it restarts from zero when the backend restarts.
-- In the Live Feed tab, the settings panel shows whether SMS is on and has an **SMS: on/off** switch and a **send test SMS** button (admin login needed). The switch turns automatic alert texts on or off without editing `.env`; it is remembered across restarts, and the test button still works while it is off. `GET /api/sms`, `POST /api/sms/enabled` and `POST /api/sms/test` need the admin token too.
+- In the Live Feed tab, the settings panel shows whether SMS is on and has an **SMS: on/off** switch and a **send test SMS** button (admin login needed). The switch turns automatic alert texts on or off without editing `.env`; it is remembered across restarts, and the test button still works while it is off.
 
 ---
 
@@ -236,19 +241,34 @@ SMS_RECIPIENTS=+919876543210,+919812345678
 
 Kept deliberately minimal — this is a single-admin tool, not a multi-user system:
 
-- `POST /api/auth/login` checks the password against `ADMIN_PASSWORD` and returns a JWT (~24h expiry).
-- `POST /api/zone` (reconfiguring the restricted zone), `POST /api/settings` (live settings) and the SMS endpoints (`/api/sms`, `/api/sms/enabled`, `/api/sms/test`) require that token. Reading alerts, stats, the zone, the settings, and running detection are all public endpoints, since the live detection loop and history views need to work without a login.
-- The frontend still gates the whole UI behind a login screen for simplicity, even though most routes don't require it server-side.
+- **Everything needs a login** except `GET /health` and the login itself. A new route under `/api` is protected by default.
+- `POST /api/auth/login` checks the password (and the 6-digit code, if two-factor is on) and sets an HttpOnly, SameSite=Strict cookie. The database stores only a hash of it. `POST /api/auth/logout` ends the session on the server.
+- Sessions end after 7 days, or 30 minutes without activity. A running live feed counts as activity; a page left open does not. Changing `ADMIN_PASSWORD` signs everyone out.
+- After 5 failed logins an address is locked out for a minute, doubling with each further failure up to an hour.
+- Requests that change something must come from an origin in `CORS_ORIGIN`, so a script calling the API has to send that `Origin` header.
+
+### Putting it on a server
+
+- Set `NODE_ENV=production`. The server then insists on two-factor, https and an explicit https `CORS_ORIGIN`.
+- Put a reverse proxy with TLS (Caddy, nginx) in front and set `TRUST_PROXY=1`. Limit request bodies to 6 MB there too, and redirect http to https.
+- Serve the frontend and the API from the same site, e.g. `app.example.com` and `api.example.com`. The login cookie is not sent across different sites.
+- `VITE_DEMO_MODE` only skips the login screen for frontend-only demos. It gives no access to a real backend.
+
+### Backups and tests
+
+- `npm run backup -- D:\backups` (in `server/`) copies the database and snapshots, even while the server runs. To restore, stop the server and copy them back, or point `DB_PATH` and `SNAPSHOTS_DIR` at the copy.
+- `npm test` in `server/`, and `python -m unittest discover tests` in `inference-service/`. Neither touches real data or sends SMS.
+- Every key and where it lives is listed in [KEYS.md](KEYS.md). When someone leaves, follow [OFFBOARDING.md](OFFBOARDING.md).
 
 ---
 
 ## ⚠️ Known limitations
 
 - Dwell, crowd and weapon streak tracking keep in-memory state for a single camera stream, so run one live feed at a time.
-- Snapshots are kept forever; there is no automatic cleanup.
+- Snapshots are kept forever; there is no automatic cleanup. New ones stop being saved once the folder reaches `SNAPSHOT_QUOTA_MB`.
 - Crowd counts are a lower bound in packed scenes: the person model was fine-tuned on everyday scenes, not crowds, and misses people whose bodies are hidden. Dense counting roughly doubles what it finds, but a photo of about 50 people still gave only 14 to 22. Accuracy on this project's own footage is not measured yet.
 - Weapon accuracy depends on the weapon model's training data (a public CCTV dataset, one merged `weapon` class) and is not yet measured on this project's footage; expect false positives and misses.
 - SMS needs an Android phone online with the TextBee app; the free plan allows 50 texts a day and 300 a month, and an accepted message is not guaranteed to be delivered. The daily SMS counter resets when the backend restarts.
 - Inference runs on the CPU unless a CUDA build of PyTorch is installed, so speed depends on the machine and detection size.
-- The zone editor and upload flow are manually tested, with no automated browser tests yet.
+- The zone editor and upload flow are manually tested, with no automated browser tests in the repo yet.
 - The frontend bundle is ~1.2MB (mostly three.js); it would want code-splitting before wider use.
