@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { statements } from "../db.js";
-import { requireAuth } from "../middleware/requireAuth.js";
 
 export const zoneRouter = Router();
 
@@ -9,7 +8,7 @@ zoneRouter.get("/", (req, res) => {
   res.json({ zone: JSON.parse(row.value) });
 });
 
-zoneRouter.post("/", requireAuth, (req, res) => {
+zoneRouter.post("/", (req, res) => {
   const { zone } = req.body ?? {};
 
   if (!Array.isArray(zone) || zone.length < 3) {

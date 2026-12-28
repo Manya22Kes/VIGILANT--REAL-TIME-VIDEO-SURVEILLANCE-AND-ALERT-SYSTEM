@@ -58,26 +58,28 @@ export class ApiError extends Error {
   }
 }
 
-let authToken: string | null = null;
-export function setAuthToken(token: string | null) {
-  authToken = token;
+// Called when the server says the login cookie is missing or expired.
+let onUnauthorized: () => void = () => {};
+export function setUnauthorizedHandler(handler: () => void) {
+  onUnauthorized = handler;
 }
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  if (authToken) headers.set("Authorization", `Bearer ${authToken}`);
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const res = await fetch(`${API_BASE}${path}`, { ...init, credentials: "include" });
+  if (res.status === 401) onUnauthorized();
   if (!res.ok) throw new ApiError(path, res.status);
   return res.json() as Promise<T>;
 }
 
 export const api = {
   login: (password: string) =>
-    json<{ token: string }>("/api/auth/login", {
+    json<{ authenticated: boolean }>("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password }),
     }),
+  session: () => json<{ authenticated: boolean }>("/api/auth/session"),
+  logout: () => json<{ authenticated: boolean }>("/api/auth/logout", { method: "POST" }),
   systemStatus: () => json<SystemStatus>("/api/system"),
   alerts: (limit = 50) => json<{ alerts: Alert[]; total: number }>(`/api/alerts?limit=${limit}`),
   stats: () => json<Stats>("/api/stats"),

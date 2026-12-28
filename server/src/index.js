@@ -3,6 +3,7 @@ import multer from "multer";
 import cors from "cors";
 import { config } from "./config.js";
 import "./db.js"; // ensures schema exists before routes touch it
+import { requireAuth, requireAllowedOrigin } from "./middleware/requireAuth.js";
 import { authRouter } from "./routes/auth.js";
 import { detectRouter } from "./routes/detect.js";
 import { alertsRouter } from "./routes/alerts.js";
@@ -14,12 +15,17 @@ import { smsRouter } from "./routes/sms.js";
 
 const app = express();
 
-app.use(cors({ origin: config.corsOrigin }));
+app.use(cors({ origin: config.corsOrigins, credentials: true }));
+app.use(requireAllowedOrigin);
 app.use(express.json());
-app.use("/snapshots", express.static(config.snapshotsDir));
 
+// Public: only the health check and login. Everything registered after requireAuth needs
+// a session, so a new /api route is protected unless someone deliberately moves it up here.
 app.get("/health", (req, res) => res.json({ status: "ok" }));
 app.use("/api/auth", authRouter);
+app.use(["/api", "/snapshots"], requireAuth);
+
+app.use("/snapshots", express.static(config.snapshotsDir, { index: false, redirect: false, cacheControl: false }));
 app.use("/api/detect-frame", detectRouter);
 app.use("/api/alerts", alertsRouter);
 app.use("/api/zone", zoneRouter);
@@ -27,6 +33,7 @@ app.use("/api/stats", statsRouter);
 app.use("/api/system", systemRouter);
 app.use("/api/settings", settingsRouter);
 app.use("/api/sms", smsRouter);
+app.use((req, res) => res.status(404).json({ error: "not found" }));
 
 // Client mistakes (oversized upload, wrong form field, malformed JSON) are 4xx, not 500.
 app.use((err, req, res, next) => {
@@ -40,7 +47,7 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: "internal server error" });
 });
 
-app.listen(config.port, () => {
-  console.log(`VIGILANT server listening on http://localhost:${config.port}`);
+const server = app.listen(config.port, () => {
+  console.log(`VIGILANT server listening on http://localhost:${server.address().port}`);
   console.log(`Forwarding detection requests to ${config.inferenceServiceUrl}`);
 });

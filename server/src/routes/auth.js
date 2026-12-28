@@ -1,12 +1,21 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import { config } from "../config.js";
+import { statements } from "../db.js";
+import { createSession, destroySession, destroyAllSessions, isSessionValid } from "../lib/sessions.js";
+import { SESSION_COOKIE, cookieOptions, sessionToken } from "../middleware/requireAuth.js";
 
 export const authRouter = Router();
 
-// Hashed once at startup so the plaintext ADMIN_PASSWORD is never compared directly.
-const adminPasswordHash = config.adminPassword ? bcrypt.hashSync(config.adminPassword, 10) : null;
+// Only a bcrypt hash of ADMIN_PASSWORD is kept. When the password in .env changes, the
+// stored hash no longer matches and every existing session is signed out.
+const HASH_KEY = "admin_password_hash";
+let adminPasswordHash = statements.getSetting.get(HASH_KEY)?.value;
+if (!adminPasswordHash || !bcrypt.compareSync(config.adminPassword, adminPasswordHash)) {
+  adminPasswordHash = bcrypt.hashSync(config.adminPassword, 12);
+  destroyAllSessions();
+  statements.setSetting.run({ key: HASH_KEY, value: adminPasswordHash });
+}
 
 // Basic brute-force protection: after 10 wrong passwords from one address, block that
 // address for 15 minutes. Successful logins clear the count.
@@ -43,15 +52,24 @@ authRouter.post("/login", (req, res) => {
   if (typeof password !== "string" || !password) {
     return res.status(400).json({ error: "password is required" });
   }
-  if (!adminPasswordHash) {
-    return res.status(500).json({ error: "ADMIN_PASSWORD is not configured on the server" });
-  }
   if (!bcrypt.compareSync(password, adminPasswordHash)) {
     recordFailure(req.ip);
     return res.status(401).json({ error: "incorrect password" });
   }
   failedLogins.delete(req.ip);
 
-  const token = jwt.sign({ role: "admin" }, config.jwtSecret, { expiresIn: "24h" });
-  res.json({ token });
+  destroySession(sessionToken(req));
+  res.cookie(SESSION_COOKIE, createSession(), cookieOptions);
+  res.json({ authenticated: true });
+});
+
+// Lets the UI find out after a refresh whether the cookie (which it cannot read) is valid.
+authRouter.get("/session", (req, res) => {
+  res.json({ authenticated: isSessionValid(sessionToken(req)) });
+});
+
+authRouter.post("/logout", (req, res) => {
+  destroySession(sessionToken(req));
+  res.clearCookie(SESSION_COOKIE, cookieOptions);
+  res.json({ authenticated: false });
 });

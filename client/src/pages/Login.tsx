@@ -13,8 +13,8 @@ export default function Login() {
     setError(null);
     setLoading(true);
     try {
-      const { token } = await api.login(password);
-      login(token);
+      await api.login(password);
+      login();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setError("incorrect password");
       else if (err instanceof ApiError && err.status === 429) setError("too many attempts - wait a few minutes and try again");

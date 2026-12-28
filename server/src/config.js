@@ -8,7 +8,10 @@ const ROOT = path.join(__dirname, "..");
 const csv = (v) => (v || "").split(",").map((s) => s.trim()).filter(Boolean);
 const numberOr = (v, fallback) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : fallback);
 
+const isProduction = process.env.NODE_ENV === "production";
+
 export const config = {
+  isProduction,
   port: Number(process.env.PORT || 4000),
   inferenceServiceUrl: process.env.INFERENCE_SERVICE_URL || "http://localhost:8001",
   confidenceThreshold: Number(process.env.CONFIDENCE_THRESHOLD || 0.5),
@@ -32,9 +35,9 @@ export const config = {
   dwellGapSeconds: Number(process.env.DWELL_GAP_SECONDS || 3),
   dbPath: process.env.DB_PATH || path.join(ROOT, "data", "vigilant.db"),
   snapshotsDir: process.env.SNAPSHOTS_DIR || path.join(ROOT, "snapshots"),
-  corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
+  // Frontends allowed to call the API with the login cookie (comma separated, exact match).
+  corsOrigins: csv(process.env.CORS_ORIGIN || (isProduction ? "" : "http://localhost:5173")),
   adminPassword: process.env.ADMIN_PASSWORD || "",
-  jwtSecret: process.env.ADMIN_JWT_SECRET || "dev-insecure-secret-change-me",
   // SMS alerts through textbee.dev (an Android phone with the TextBee app is the gateway).
   // Off unless both TEXTBEE_API_KEY and SMS_RECIPIENTS are set. The free plan allows
   // 50 SMS a day / 300 a month and every recipient counts as one, hence the limits below.
@@ -50,12 +53,27 @@ export const config = {
   },
 };
 
-if (!process.env.ADMIN_JWT_SECRET) {
-  console.warn("ADMIN_JWT_SECRET is not set - using a built-in insecure secret. Set a long random value before deploying.");
+// Refuse to start on a missing or unsafe setting instead of running with a weak default.
+const problems = [];
+if (config.adminPassword.length < 12) {
+  problems.push("ADMIN_PASSWORD must be set and at least 12 characters long");
 }
-
-if (!config.adminPassword) {
-  console.warn("ADMIN_PASSWORD is not set - admin login will be disabled until it is configured.");
+if (Buffer.byteLength(config.adminPassword) > 72) {
+  problems.push("ADMIN_PASSWORD must be at most 72 bytes (bcrypt ignores anything after that)");
+}
+if (config.corsOrigins.length === 0) {
+  problems.push("CORS_ORIGIN must be set to the address of the frontend");
+}
+for (const origin of config.corsOrigins) {
+  if (!URL.canParse(origin) || new URL(origin).origin !== origin) {
+    problems.push(`CORS_ORIGIN "${origin}" must be an exact origin such as https://app.example.com (no wildcard, path or trailing slash)`);
+  } else if (isProduction && !origin.startsWith("https://")) {
+    problems.push(`CORS_ORIGIN "${origin}" must use https in production`);
+  }
+}
+if (problems.length > 0) {
+  console.error(`Refusing to start. Fix these in server/.env:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+  process.exit(1);
 }
 
 export const DEFAULT_ZONE = [
