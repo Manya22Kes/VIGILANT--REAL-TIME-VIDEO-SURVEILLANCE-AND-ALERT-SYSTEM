@@ -12,15 +12,20 @@ Two detectors:
 If the weapon weights are not present the service still works and simply
 returns person detections only; /health says so, so nothing is faked.
 
-Run: uvicorn main:app --host 0.0.0.0 --port 8001
+Only this machine may call it. To run it on a separate machine, set the same
+INFERENCE_API_KEY here and in server/.env; every request must then carry that key.
+
+Run: uvicorn main:app --host 127.0.0.1 --port 8001
 """
+import hashlib
+import hmac
 import os
 import io
 import logging
 import threading
 import urllib.request
 
-from fastapi import FastAPI, File, UploadFile, HTTPException, Query
+from fastapi import Depends, FastAPI, File, UploadFile, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
 
@@ -62,7 +67,30 @@ WEAPON_CLASS_NAMES = [
 # more than this fraction of the frame area are discarded. Set to 1 to turn the guard off.
 WEAPON_MAX_FRAME_FRACTION = float(os.environ.get("WEAPON_MAX_FRAME_FRACTION", "0.8"))
 
-app = FastAPI(title="VIGILANT Inference Service")
+INFERENCE_API_KEY = os.environ.get("INFERENCE_API_KEY", "")
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+# A small file can unpack into a huge picture and exhaust memory. 50 megapixels covers phone photos.
+MAX_PIXELS = 50_000_000
+ALLOWED_FORMATS = ["JPEG", "PNG", "WEBP", "GIF"]
+
+
+def require_trusted_caller(request: Request):
+    if INFERENCE_API_KEY:
+        given = request.headers.get("x-inference-key", "")
+        if not hmac.compare_digest(given.encode(), INFERENCE_API_KEY.encode()):
+            raise HTTPException(status_code=401, detail="missing or wrong X-Inference-Key")
+    elif request.client is None or request.client.host not in ("127.0.0.1", "::1"):
+        raise HTTPException(status_code=403, detail="set INFERENCE_API_KEY to accept calls from other machines")
+
+
+# The interactive docs are off: they would describe the API to anyone who can reach the port.
+app = FastAPI(
+    title="VIGILANT Inference Service",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    dependencies=[Depends(require_trusted_caller)],
+)
 
 _infer_lock = threading.Lock()
 
@@ -74,11 +102,22 @@ _weapon_status = "not_loaded_yet"  # not_loaded_yet | loaded | missing
 _weapon_class_ids: list[int] = []
 
 
-def _download_model(url: str, dest_path: str):
+def _download_model(url: str, dest_path: str, expected_sha256: str | None):
+    # A .pt file can run code when it is loaded, so only accept exactly the file that was
+    # published: over https, and matching a checksum the operator supplied.
+    if not url.startswith("https://"):
+        raise ValueError("model download URL must use https")
+    if not expected_sha256:
+        raise ValueError("set the matching *_SHA256 variable to the checksum of the weights")
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
     tmp_path = dest_path + ".partial"
     logger.info(f"Downloading model weights from {url}")
     urllib.request.urlretrieve(url, tmp_path)
+    with open(tmp_path, "rb") as f:
+        actual = hashlib.file_digest(f, "sha256").hexdigest()
+    if not hmac.compare_digest(actual, expected_sha256.strip().lower()):
+        os.remove(tmp_path)
+        raise ValueError("downloaded weights do not match the expected checksum")
     os.replace(tmp_path, dest_path)
     logger.info(f"Saved model weights to {dest_path}")
 
@@ -92,7 +131,7 @@ def get_model():
 
     if not os.path.exists(CUSTOM_MODEL_PATH) and MODEL_DOWNLOAD_URL:
         try:
-            _download_model(MODEL_DOWNLOAD_URL, CUSTOM_MODEL_PATH)
+            _download_model(MODEL_DOWNLOAD_URL, CUSTOM_MODEL_PATH, os.environ.get("MODEL_SHA256"))
         except Exception as exc:
             logger.error(f"Model download failed ({exc}); will fall back to pretrained")
 
@@ -122,7 +161,7 @@ def get_weapon_model():
 
     if not os.path.exists(WEAPON_MODEL_PATH) and WEAPON_MODEL_DOWNLOAD_URL:
         try:
-            _download_model(WEAPON_MODEL_DOWNLOAD_URL, WEAPON_MODEL_PATH)
+            _download_model(WEAPON_MODEL_DOWNLOAD_URL, WEAPON_MODEL_PATH, os.environ.get("WEAPON_MODEL_SHA256"))
         except Exception as exc:
             logger.error(f"Weapon model download failed ({exc})")
 
@@ -175,9 +214,7 @@ def health():
     return {
         "status": "ok",
         "model_source": _model_source or "not_loaded_yet",
-        "model_path_checked": CUSTOM_MODEL_PATH,
         "weapon_model": weapon_status,
-        "weapon_model_path_checked": WEAPON_MODEL_PATH,
     }
 
 
@@ -195,13 +232,21 @@ def detect(
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="File must be an image")
 
+    raw = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Image is larger than 5 MB")
+
     try:
-        raw = file.file.read()
+        opened = Image.open(io.BytesIO(raw), formats=ALLOWED_FORMATS)  # reads the header only
+        too_big = opened.width * opened.height > MAX_PIXELS
         # Phone photos store rotation in EXIF; browsers show them upright, so apply it here too
         # or the returned boxes would not line up with the picture the user sees.
-        image = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        image = None if too_big else ImageOps.exif_transpose(opened).convert("RGB")
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Could not decode image: {exc}")
+        logger.warning(f"Could not decode image: {exc}")
+        raise HTTPException(status_code=400, detail="Could not decode image")
+    if image is None:
+        raise HTTPException(status_code=413, detail="Image has too many pixels")
 
     with _infer_lock:
         model = get_model()

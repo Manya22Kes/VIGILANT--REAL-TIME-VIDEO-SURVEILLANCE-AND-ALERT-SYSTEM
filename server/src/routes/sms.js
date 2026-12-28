@@ -1,16 +1,15 @@
 import { Router } from "express";
-import { requireAuth } from "../middleware/requireAuth.js";
 import { smsStatus, smsConfigured, sendSms, setSmsEnabled } from "../lib/smsNotifier.js";
 
 export const smsRouter = Router();
 
 // Setup summary for the UI. Never includes the API key or the phone numbers.
-smsRouter.get("/", requireAuth, (req, res) => {
+smsRouter.get("/", (req, res) => {
   res.json(smsStatus());
 });
 
-// Turns automatic SMS alerts on or off (the switch in the settings panel). Admin only.
-smsRouter.post("/enabled", requireAuth, (req, res) => {
+// Turns automatic SMS alerts on or off (the switch in the settings panel).
+smsRouter.post("/enabled", (req, res) => {
   if (typeof req.body?.enabled !== "boolean") {
     return res.status(400).json({ error: "body must be { \"enabled\": true or false }" });
   }
@@ -19,8 +18,8 @@ smsRouter.post("/enabled", requireAuth, (req, res) => {
 });
 
 // Sends a test message to the configured recipients so setup can be checked without
-// waiting for a real alert. Admin only; counts towards the daily limit.
-smsRouter.post("/test", requireAuth, async (req, res) => {
+// waiting for a real alert. Counts towards the daily limit.
+smsRouter.post("/test", async (req, res) => {
   if (!smsConfigured()) {
     return res.status(400).json({ error: "SMS is not configured: set TEXTBEE_API_KEY and SMS_RECIPIENTS in server/.env and restart" });
   }

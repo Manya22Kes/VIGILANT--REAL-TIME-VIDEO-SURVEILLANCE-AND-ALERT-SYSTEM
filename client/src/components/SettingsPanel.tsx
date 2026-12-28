@@ -23,8 +23,8 @@ const SLIDERS: SliderDef[] = [
 ];
 
 export default function SettingsPanel() {
-  const { token, logout } = useAuth();
-  const canEdit = token !== null;
+  const { isAdmin, logout } = useAuth();
+  const canEdit = isAdmin;
   const [settings, setSettings] = useState<LiveSettings | null>(null);
   const [limits, setLimits] = useState<SettingLimits | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -157,7 +157,7 @@ export default function SettingsPanel() {
 
 // Shows whether SMS alerts (textbee.dev) are set up and lets an admin send a test message.
 function SmsRow() {
-  const { token, logout } = useAuth();
+  const { isAdmin, logout } = useAuth();
   const [status, setStatus] = useState<SmsStatus | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -167,8 +167,8 @@ function SmsRow() {
   }, []);
 
   useEffect(() => {
-    if (token) refresh();
-  }, [token, refresh]);
+    if (isAdmin) refresh();
+  }, [isAdmin, refresh]);
 
   const sendTest = async () => {
     setBusy(true);
@@ -201,7 +201,7 @@ function SmsRow() {
     }
   };
 
-  const summary = !token
+  const summary = !isAdmin
     ? "log in to see SMS alert status"
     : !status
       ? "checking SMS alerts…"
@@ -220,7 +220,7 @@ function SmsRow() {
       <div className="shrink-0 flex items-center gap-2">
         <button
           onClick={toggle}
-          disabled={!token || !status?.configured || busy}
+          disabled={!isAdmin || !status?.configured || busy}
           role="switch"
           aria-checked={status?.enabled ?? false}
           aria-label="automatic SMS alerts"
@@ -232,7 +232,7 @@ function SmsRow() {
         </button>
         <button
           onClick={sendTest}
-          disabled={!token || !status?.configured || busy}
+          disabled={!isAdmin || !status?.configured || busy}
           className="px-3 py-1.5 border border-[#2a3a40] text-[#93a2a8] hover:bg-[#0f1a1d] rounded disabled:opacity-40"
         >
           {busy ? "working…" : "send test SMS"}

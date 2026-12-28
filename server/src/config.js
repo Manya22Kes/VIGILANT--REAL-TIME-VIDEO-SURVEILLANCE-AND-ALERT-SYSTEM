@@ -8,9 +8,19 @@ const ROOT = path.join(__dirname, "..");
 const csv = (v) => (v || "").split(",").map((s) => s.trim()).filter(Boolean);
 const numberOr = (v, fallback) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : fallback);
 
+const isProduction = process.env.NODE_ENV === "production";
+
 export const config = {
+  isProduction,
   port: Number(process.env.PORT || 4000),
+  // Only this machine can connect unless HOST is changed (0.0.0.0 = every network interface).
+  host: process.env.HOST || "127.0.0.1",
+  // Number of reverse proxies in front of the API. Needed for real client addresses (login
+  // lockout, rate limits) and to recognise https. Leave at 0 when there is no proxy.
+  trustProxy: numberOr(process.env.TRUST_PROXY, 0),
   inferenceServiceUrl: process.env.INFERENCE_SERVICE_URL || "http://localhost:8001",
+  // Shared secret for the inference service. Needed when it runs on another machine.
+  inferenceApiKey: process.env.INFERENCE_API_KEY || "",
   confidenceThreshold: Number(process.env.CONFIDENCE_THRESHOLD || 0.5),
   alertCooldownSeconds: Number(process.env.ALERT_COOLDOWN_SECONDS || 10),
   // Weapon alerts: own confidence cut-off and cooldown, and a weapon must be seen
@@ -32,9 +42,20 @@ export const config = {
   dwellGapSeconds: Number(process.env.DWELL_GAP_SECONDS || 3),
   dbPath: process.env.DB_PATH || path.join(ROOT, "data", "vigilant.db"),
   snapshotsDir: process.env.SNAPSHOTS_DIR || path.join(ROOT, "snapshots"),
-  corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
+  // Snapshots stop being saved (alerts are still logged) once the folder reaches this size.
+  snapshotQuotaBytes: numberOr(process.env.SNAPSHOT_QUOTA_MB, 2048) * 1024 * 1024,
+  // Frontends allowed to call the API with the login cookie (comma separated, exact match).
+  corsOrigins: csv(process.env.CORS_ORIGIN || (isProduction ? "" : "http://localhost:5173")),
   adminPassword: process.env.ADMIN_PASSWORD || "",
-  jwtSecret: process.env.ADMIN_JWT_SECRET || "dev-insecure-secret-change-me",
+  // Two-factor secret for the admin login (npm run totp:new). Required in production.
+  totpSecret: (process.env.ADMIN_TOTP_SECRET || "").replace(/[\s=]/g, "").toUpperCase(),
+  hibpUrl: process.env.HIBP_URL || "https://api.pwnedpasswords.com",
+  // Optional Cloudflare Turnstile captcha on the login form. On when both keys are set.
+  turnstile: {
+    siteKey: process.env.TURNSTILE_SITE_KEY || "",
+    secretKey: process.env.TURNSTILE_SECRET_KEY || "",
+    verifyUrl: process.env.TURNSTILE_VERIFY_URL || "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+  },
   // SMS alerts through textbee.dev (an Android phone with the TextBee app is the gateway).
   // Off unless both TEXTBEE_API_KEY and SMS_RECIPIENTS are set. The free plan allows
   // 50 SMS a day / 300 a month and every recipient counts as one, hence the limits below.
@@ -50,12 +71,36 @@ export const config = {
   },
 };
 
-if (!process.env.ADMIN_JWT_SECRET) {
-  console.warn("ADMIN_JWT_SECRET is not set - using a built-in insecure secret. Set a long random value before deploying.");
+// Refuse to start on a missing or unsafe setting instead of running with a weak default.
+const problems = [];
+if (config.adminPassword.length < 12) {
+  problems.push("ADMIN_PASSWORD must be set and at least 12 characters long");
 }
-
-if (!config.adminPassword) {
-  console.warn("ADMIN_PASSWORD is not set - admin login will be disabled until it is configured.");
+if (Buffer.byteLength(config.adminPassword) > 72) {
+  problems.push("ADMIN_PASSWORD must be at most 72 bytes (bcrypt ignores anything after that)");
+}
+if (config.totpSecret ? !/^[A-Z2-7]{26,}$/.test(config.totpSecret) : isProduction) {
+  problems.push("ADMIN_TOTP_SECRET must be a base32 secret of 26+ characters (create one with: npm run totp:new)");
+}
+if (Boolean(config.turnstile.siteKey) !== Boolean(config.turnstile.secretKey)) {
+  problems.push("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY must be set together");
+}
+if (config.corsOrigins.length === 0) {
+  problems.push("CORS_ORIGIN must be set to the address of the frontend");
+}
+for (const origin of config.corsOrigins) {
+  if (!URL.canParse(origin) || new URL(origin).origin !== origin) {
+    problems.push(`CORS_ORIGIN "${origin}" must be an exact origin such as https://app.example.com (no wildcard, path or trailing slash)`);
+  } else if (isProduction && !origin.startsWith("https://")) {
+    problems.push(`CORS_ORIGIN "${origin}" must use https in production`);
+  }
+}
+if (problems.length > 0) {
+  console.error(`Refusing to start. Fix these in server/.env:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+  process.exit(1);
+}
+if (!config.totpSecret) {
+  console.warn("ADMIN_TOTP_SECRET is not set - login uses the password only. Production refuses to start like this.");
 }
 
 export const DEFAULT_ZONE = [

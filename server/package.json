@@ -6,7 +6,10 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "node --watch src/index.js"
+    "dev": "node --watch src/index.js",
+    "test": "node --test",
+    "totp:new": "node scripts/new-totp-secret.js",
+    "backup": "node scripts/backup.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -14,7 +17,11 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "jsonwebtoken": "^9.0.2",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
     "multer": "^2.0.0"
+  },
+  "overrides": {
+    "qs": "^6.16.3"
   }
 }

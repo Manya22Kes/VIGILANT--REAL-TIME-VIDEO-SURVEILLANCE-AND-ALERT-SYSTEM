@@ -14,8 +14,9 @@ import { SoundStatusProvider } from "./lib/soundStatus";
 const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 
 function AppShell() {
-  const { token } = useAuth();
-  if (!token && !DEMO_MODE) return <Login />;
+  const { state } = useAuth();
+  if (!DEMO_MODE && state === "checking") return null;
+  if (!DEMO_MODE && state === "out") return <Login />;
 
   return (
     <CameraStatusProvider>
