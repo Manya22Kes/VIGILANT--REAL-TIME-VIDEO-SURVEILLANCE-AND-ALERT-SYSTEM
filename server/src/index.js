@@ -12,6 +12,7 @@ import { statsRouter } from "./routes/stats.js";
 import { systemRouter } from "./routes/system.js";
 import { settingsRouter } from "./routes/settings.js";
 import { smsRouter } from "./routes/sms.js";
+import { isPasswordLeaked } from "./lib/leakedPassword.js";
 
 const app = express();
 
@@ -46,6 +47,13 @@ app.use((err, req, res, next) => {
   console.error(err);
   res.status(500).json({ error: "internal server error" });
 });
+
+const leaked = await isPasswordLeaked(config.adminPassword);
+if (leaked) {
+  console.error("Refusing to start: ADMIN_PASSWORD appears in known data breaches. Choose a different one in server/.env.");
+  process.exit(1);
+}
+if (leaked === null) console.warn("Could not reach Have I Been Pwned to check ADMIN_PASSWORD against known breaches.");
 
 const server = app.listen(config.port, () => {
   console.log(`VIGILANT server listening on http://localhost:${server.address().port}`);

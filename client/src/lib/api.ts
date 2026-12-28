@@ -72,13 +72,14 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  login: (password: string) =>
+  login: (credentials: { password: string; code?: string; captcha?: string }) =>
     json<{ authenticated: boolean }>("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify(credentials),
     }),
-  session: () => json<{ authenticated: boolean }>("/api/auth/session"),
+  session: () =>
+    json<{ authenticated: boolean; codeRequired: boolean; captchaSiteKey: string | null }>("/api/auth/session"),
   logout: () => json<{ authenticated: boolean }>("/api/auth/logout", { method: "POST" }),
   systemStatus: () => json<SystemStatus>("/api/system"),
   alerts: (limit = 50) => json<{ alerts: Alert[]; total: number }>(`/api/alerts?limit=${limit}`),

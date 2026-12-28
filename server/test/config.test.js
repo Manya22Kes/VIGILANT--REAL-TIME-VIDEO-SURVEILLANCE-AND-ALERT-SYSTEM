@@ -17,3 +17,5 @@ test("production needs an explicit https CORS origin", async () => {
   await refused({ NODE_ENV: "production" }, /CORS_ORIGIN must be set/);
   await refused({ NODE_ENV: "production", CORS_ORIGIN: "http://app.example.com" }, /must use https/);
 });
+test("production needs two-factor", () =>
+  refused({ NODE_ENV: "production", CORS_ORIGIN: "https://app.example.com" }, /ADMIN_TOTP_SECRET must be/));

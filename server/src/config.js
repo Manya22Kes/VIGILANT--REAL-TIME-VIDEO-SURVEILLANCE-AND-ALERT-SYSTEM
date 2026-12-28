@@ -38,6 +38,15 @@ export const config = {
   // Frontends allowed to call the API with the login cookie (comma separated, exact match).
   corsOrigins: csv(process.env.CORS_ORIGIN || (isProduction ? "" : "http://localhost:5173")),
   adminPassword: process.env.ADMIN_PASSWORD || "",
+  // Two-factor secret for the admin login (npm run totp:new). Required in production.
+  totpSecret: (process.env.ADMIN_TOTP_SECRET || "").replace(/[\s=]/g, "").toUpperCase(),
+  hibpUrl: process.env.HIBP_URL || "https://api.pwnedpasswords.com",
+  // Optional Cloudflare Turnstile captcha on the login form. On when both keys are set.
+  turnstile: {
+    siteKey: process.env.TURNSTILE_SITE_KEY || "",
+    secretKey: process.env.TURNSTILE_SECRET_KEY || "",
+    verifyUrl: process.env.TURNSTILE_VERIFY_URL || "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+  },
   // SMS alerts through textbee.dev (an Android phone with the TextBee app is the gateway).
   // Off unless both TEXTBEE_API_KEY and SMS_RECIPIENTS are set. The free plan allows
   // 50 SMS a day / 300 a month and every recipient counts as one, hence the limits below.
@@ -61,6 +70,12 @@ if (config.adminPassword.length < 12) {
 if (Buffer.byteLength(config.adminPassword) > 72) {
   problems.push("ADMIN_PASSWORD must be at most 72 bytes (bcrypt ignores anything after that)");
 }
+if (config.totpSecret ? !/^[A-Z2-7]{26,}$/.test(config.totpSecret) : isProduction) {
+  problems.push("ADMIN_TOTP_SECRET must be a base32 secret of 26+ characters (create one with: npm run totp:new)");
+}
+if (Boolean(config.turnstile.siteKey) !== Boolean(config.turnstile.secretKey)) {
+  problems.push("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY must be set together");
+}
 if (config.corsOrigins.length === 0) {
   problems.push("CORS_ORIGIN must be set to the address of the frontend");
 }
@@ -74,6 +89,9 @@ for (const origin of config.corsOrigins) {
 if (problems.length > 0) {
   console.error(`Refusing to start. Fix these in server/.env:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
   process.exit(1);
+}
+if (!config.totpSecret) {
+  console.warn("ADMIN_TOTP_SECRET is not set - login uses the password only. Production refuses to start like this.");
 }
 
 export const DEFAULT_ZONE = [
