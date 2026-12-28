@@ -35,6 +35,8 @@ export const config = {
   dwellGapSeconds: Number(process.env.DWELL_GAP_SECONDS || 3),
   dbPath: process.env.DB_PATH || path.join(ROOT, "data", "vigilant.db"),
   snapshotsDir: process.env.SNAPSHOTS_DIR || path.join(ROOT, "snapshots"),
+  // Snapshots stop being saved (alerts are still logged) once the folder reaches this size.
+  snapshotQuotaBytes: numberOr(process.env.SNAPSHOT_QUOTA_MB, 2048) * 1024 * 1024,
   // Frontends allowed to call the API with the login cookie (comma separated, exact match).
   corsOrigins: csv(process.env.CORS_ORIGIN || (isProduction ? "" : "http://localhost:5173")),
   adminPassword: process.env.ADMIN_PASSWORD || "",

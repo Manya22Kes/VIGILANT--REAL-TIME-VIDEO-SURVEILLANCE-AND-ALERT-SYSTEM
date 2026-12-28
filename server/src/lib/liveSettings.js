@@ -79,7 +79,7 @@ export function updateSettings(patch) {
   const keys = Object.keys(patch);
   if (keys.length === 0) return { error: "no settings provided" };
   for (const key of keys) {
-    if (!(key in SETTING_DEFS)) return { error: `unknown setting: ${key}` };
+    if (!Object.hasOwn(SETTING_DEFS, key)) return { error: `unknown setting: ${key}` };
     const err = validateValue(key, patch[key]);
     if (err) return { error: err };
   }

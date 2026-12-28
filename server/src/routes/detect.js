@@ -5,12 +5,12 @@ import { statements } from "../db.js";
 import { isPointInPolygon, boxCenter, zoneToAbsolute } from "../lib/pointInPolygon.js";
 import { calculateSeverity } from "../lib/severity.js";
 import { updateDwell } from "../lib/dwellTracker.js";
-import { saveSnapshot } from "../lib/snapshotStore.js";
+import { detectImageExtension, saveSnapshot } from "../lib/snapshotStore.js";
 import { getSettings } from "../lib/liveSettings.js";
 import { notifyAlert } from "../lib/smsNotifier.js";
 
 export const detectRouter = Router();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 5 } });
 
 let lastZoneAlertTime = 0;
 let lastWeaponAlertTime = 0;
@@ -25,8 +25,9 @@ detectRouter.post("/", upload.single("frame"), async (req, res) => {
     return res.status(400).json({ error: "multipart field 'frame' (image) is required" });
   }
 
-  if (!req.file.mimetype || !req.file.mimetype.startsWith("image/")) {
-    return res.status(400).json({ error: "the uploaded frame must be an image" });
+  // Judged by the file's first bytes; the type the client claims proves nothing.
+  if (!detectImageExtension(req.file.buffer)) {
+    return res.status(400).json({ error: "the uploaded frame must be a JPEG, PNG, WebP or GIF image" });
   }
 
   // Read the live settings once per frame so a slider change applies on the next frame.
@@ -48,13 +49,16 @@ detectRouter.post("/", upload.single("frame"), async (req, res) => {
     // Timeout so a stuck inference service can't freeze the live feed forever.
     const response = await fetch(url, { method: "POST", body: form, signal: AbortSignal.timeout(30000) });
     if (!response.ok) {
-      const detail = await response.text();
-      return res.status(502).json({ error: "inference service error", detail });
+      // Details go to the server log only; they can name internal paths and addresses.
+      console.warn(`[detect] inference service answered ${response.status}: ${(await response.text()).slice(0, 300)}`);
+      return res.status(502).json({ error: "inference service error" });
     }
     inferenceResult = await response.json();
   } catch (err) {
-    const detail = err.name === "TimeoutError" ? "inference service took too long" : err.message;
-    return res.status(502).json({ error: "could not reach inference service", detail });
+    console.warn(`[detect] inference request failed: ${err.message}`);
+    return res.status(502).json({
+      error: err.name === "TimeoutError" ? "inference service took too long" : "could not reach inference service",
+    });
   }
 
   const { detections, image_width: width, image_height: height } = inferenceResult;
@@ -82,8 +86,8 @@ detectRouter.post("/", upload.single("frame"), async (req, res) => {
   const personInZone = inZoneDetections.length > 0;
 
   // Snapshot is written lazily and shared if several alert types fire on one frame.
-  let snapshotPath = null;
-  const snapshot = () => (snapshotPath ??= saveSnapshot(req.file.buffer));
+  let snapshotPath;
+  const snapshot = () => (snapshotPath === undefined ? (snapshotPath = saveSnapshot(req.file.buffer)) : snapshotPath);
   const alerts = [];
 
   // 3a. Weapon alert: a weapon anywhere in view is always HIGH. It must be seen

@@ -11,8 +11,8 @@ zoneRouter.get("/", (req, res) => {
 zoneRouter.post("/", (req, res) => {
   const { zone } = req.body ?? {};
 
-  if (!Array.isArray(zone) || zone.length < 3) {
-    return res.status(400).json({ error: "zone must be an array of at least 3 {x, y} points" });
+  if (!Array.isArray(zone) || zone.length < 3 || zone.length > 100) {
+    return res.status(400).json({ error: "zone must be an array of 3 to 100 {x, y} points" });
   }
   for (const point of zone) {
     // A null / non-object entry would make the destructuring below throw (a 500).
@@ -27,6 +27,8 @@ zoneRouter.post("/", (req, res) => {
     }
   }
 
-  statements.setSetting.run({ key: "restricted_zone", value: JSON.stringify(zone) });
-  res.json({ zone });
+  // Keep only x and y, so nothing else a client sends is stored.
+  const clean = zone.map(({ x, y }) => ({ x, y }));
+  statements.setSetting.run({ key: "restricted_zone", value: JSON.stringify(clean) });
+  res.json({ zone: clean });
 });

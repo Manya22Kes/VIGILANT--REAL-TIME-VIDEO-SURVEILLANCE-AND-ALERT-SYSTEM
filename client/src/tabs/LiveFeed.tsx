@@ -17,6 +17,8 @@ const FRAME_W = 640;
 const DEFAULT_FRAME_H = 480;
 const MIN_FRAME_H = 200;
 const MAX_FRAME_H = 720;
+// The server refuses anything larger. Phone photos often are, so those are re-encoded first.
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const heightForAspect = (w: number, h: number) =>
   w > 0 && h > 0 ? Math.min(MAX_FRAME_H, Math.max(MIN_FRAME_H, Math.round((FRAME_W * h) / w))) : DEFAULT_FRAME_H;
 
@@ -216,10 +218,22 @@ export default function LiveFeed() {
       const url = URL.createObjectURL(file);
       objectUrlRef.current = url;
       const img = new Image();
-      img.onload = () => {
+      img.onload = async () => {
         if (imageRef.current) imageRef.current.src = url;
         setFrameH(heightForAspect(img.naturalWidth, img.naturalHeight));
-        void runDetectionOnBlob(file, img.naturalWidth, img.naturalHeight);
+        let blob: Blob | null = file;
+        if (file.size > MAX_UPLOAD_BYTES) {
+          const canvas = document.createElement("canvas");
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          canvas.getContext("2d")?.drawImage(img, 0, 0);
+          blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+        }
+        if (!blob || blob.size > MAX_UPLOAD_BYTES) {
+          setError("image is too large - use one under 5 MB");
+          return;
+        }
+        void runDetectionOnBlob(blob, img.naturalWidth, img.naturalHeight);
       };
       img.src = url;
       setMode("image");
