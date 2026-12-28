@@ -8,7 +8,8 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "test": "node --test",
-    "totp:new": "node scripts/new-totp-secret.js"
+    "totp:new": "node scripts/new-totp-secret.js",
+    "backup": "node scripts/backup.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
