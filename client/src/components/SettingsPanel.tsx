@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type LiveSettings, type SettingLimits, type SmsStatus } from "../lib/api";
 import { useAuth } from "../lib/authContext";
 
-type SliderKey = "confidenceThreshold" | "weaponConfidenceThreshold" | "crowdConfidence" | "cooldownSeconds" | "crowdThreshold";
+type SliderKey = "confidenceThreshold" | "weaponConfidenceThreshold" | "knifeConfidenceThreshold" | "crowdConfidence" | "cooldownSeconds" | "crowdThreshold";
 
 interface SliderDef {
   key: SliderKey;
@@ -18,6 +18,7 @@ const SLIDERS: SliderDef[] = [
   { key: "confidenceThreshold", label: "person confidence", hint: "zone alerts. 0.4 to 0.5 is balanced; above 0.7 misses many people", step: 0.05, format: pct },
   { key: "crowdConfidence", label: "crowd counting confidence", hint: "for counting. 0.3 to 0.4 counts best; lower adds false people", step: 0.05, format: pct },
   { key: "weaponConfidenceThreshold", label: "weapon confidence", hint: "higher = fewer false alarms but more missed weapons", step: 0.05, format: pct },
+  { key: "knifeConfidenceThreshold", label: "knife confidence", hint: "5% works best; higher misses knives, lower adds false alarms", step: 0.01, format: pct },
   { key: "cooldownSeconds", label: "alert cooldown", hint: "gap between alerts", step: 1, format: (v) => `${v}s` },
   { key: "crowdThreshold", label: "crowd alert at", hint: "people in view", step: 1, format: (v) => `${v}` },
 ];
@@ -78,21 +79,21 @@ export default function SettingsPanel() {
 
   if (!settings || !limits) {
     return (
-      <div className="mt-6 mx-auto border border-[#132227] p-4 text-xs" style={{ width: 640 }}>
+      <div className="mt-6 mx-auto max-w-[640px] border border-[#132227] p-4 text-xs">
         {error ?? "loading settings…"}
       </div>
     );
   }
 
   return (
-    <div className="mt-6 mx-auto border border-[#132227] p-4" style={{ width: 640 }}>
-      <div className="flex items-center justify-between mb-3 text-xs">
+    <div className="mt-6 mx-auto max-w-[640px] border border-[#132227] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mb-3 text-xs">
         <span className="tracking-wide text-[#4de8f5]">detection settings</span>
         <span className={error ? "text-[#ff6b5e]" : "text-[#4a5a63]"}>
           {error ?? status ?? (canEdit ? "changes apply on the next frame" : "log in to change these")}
         </span>
       </div>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+      <div className="grid sm:grid-cols-2 gap-x-6 gap-y-4">
         {SLIDERS.map((s) => {
           const lim = limits[s.key] as { min: number; max: number };
           return (
@@ -109,7 +110,7 @@ export default function SettingsPanel() {
                 value={settings[s.key]}
                 disabled={!canEdit}
                 onChange={(e) => change(s.key, Number(e.target.value))}
-                className="w-full accent-[#4de8f5] disabled:opacity-40"
+                className="w-full pointer-coarse:h-8 accent-[#4de8f5] disabled:opacity-40"
               />
               <div className="text-[10px] text-[#4a5a63]">{s.hint}</div>
             </label>
@@ -124,7 +125,7 @@ export default function SettingsPanel() {
             value={settings.detectionSize}
             disabled={!canEdit}
             onChange={(e) => change("detectionSize", Number(e.target.value))}
-            className="w-full bg-[#0a0f12] border border-[#2a3a40] text-[#93a2a8] px-2 py-1.5 rounded disabled:opacity-40"
+            className="w-full bg-[#0a0f12] border border-[#2a3a40] text-[#93a2a8] px-2 py-1.5 pointer-coarse:text-base rounded disabled:opacity-40"
           >
             {(limits.detectionSize as { choices: number[] }).choices.map((c) => (
               <option key={c} value={c}>
@@ -134,7 +135,7 @@ export default function SettingsPanel() {
           </select>
           <div className="text-[10px] text-[#4a5a63]">bigger finds smaller or farther people, but is slower</div>
         </label>
-        <label className="flex items-start gap-2 text-xs col-span-2">
+        <label className="flex items-start gap-2 text-xs sm:col-span-2">
           <input
             type="checkbox"
             checked={settings.denseCounting === 1}
@@ -212,7 +213,7 @@ function SmsRow() {
           : `SMS alerts on ·${status.recipients} recipient${status.recipients !== 1 ? "s" : ""} · ${status.minSeverity} and above · one per type every ${Math.round(status.cooldownSeconds / 60)} min · ${status.sentToday}/${status.dailyLimit} sent today`;
 
   return (
-    <div className="mt-4 pt-3 border-t border-[#132227] flex items-center justify-between gap-4 text-xs">
+    <div className="mt-4 pt-3 border-t border-[#132227] flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
       <div>
         <div className="text-[#93a2a8]">{summary}</div>
         {note && <div className="text-[10px] text-[#4a5a63] mt-1">{note}</div>}
@@ -224,7 +225,7 @@ function SmsRow() {
           role="switch"
           aria-checked={status?.enabled ?? false}
           aria-label="automatic SMS alerts"
-          className={`px-3 py-1.5 border rounded disabled:opacity-40 ${
+          className={`px-3 py-1.5 pointer-coarse:py-3 border rounded disabled:opacity-40 ${
             status?.enabled ? "border-[#4de8f5] text-[#4de8f5] hover:bg-[#0f1a1d]" : "border-[#2a3a40] text-[#93a2a8] hover:bg-[#0f1a1d]"
           }`}
         >
@@ -233,7 +234,7 @@ function SmsRow() {
         <button
           onClick={sendTest}
           disabled={!isAdmin || !status?.configured || busy}
-          className="px-3 py-1.5 border border-[#2a3a40] text-[#93a2a8] hover:bg-[#0f1a1d] rounded disabled:opacity-40"
+          className="px-3 py-1.5 pointer-coarse:py-3 border border-[#2a3a40] text-[#93a2a8] hover:bg-[#0f1a1d] rounded disabled:opacity-40"
         >
           {busy ? "working…" : "send test SMS"}
         </button>

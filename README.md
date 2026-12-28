@@ -164,8 +164,10 @@ Backend (`server/.env`):
 | `ALERT_COOLDOWN_SECONDS` | `10`                    | Minimum gap between logged alerts                   |
 | `DWELL_GAP_SECONDS`      | `3`                     | Missed-frame tolerance before a dwell streak resets |
 | `WEAPON_CONFIDENCE_THRESHOLD` | `0.5`              | Minimum confidence for a weapon detection           |
+| `KNIFE_CONFIDENCE_THRESHOLD` | `0.05`             | Minimum confidence for a knife from the knife model |
 | `WEAPON_COOLDOWN_SECONDS` | `5`                    | Minimum gap between logged weapon alerts            |
-| `WEAPON_MIN_CONSECUTIVE_FRAMES` | `2`              | Frames in a row a weapon must be seen before alerting (`1` = off) |
+| `WEAPON_MIN_FRAMES`       | `2`                    | Frames a weapon must be seen in before alerting (`1` = off) |
+| `WEAPON_WINDOW_FRAMES`    | `4`                    | ...out of this many most recent frames              |
 | `CROWD_THRESHOLD`        | `4`                     | People in view that raise a crowd alert (live-adjustable) |
 | `CROWD_CONFIDENCE`       | `0.35`                  | Confidence used when counting people for the crowd (live-adjustable) |
 | `CROWD_MIN_CONSECUTIVE_FRAMES` | `2`               | Frames in a row the crowd must be seen before alerting |
@@ -197,7 +199,8 @@ The SMS variables (`TEXTBEE_API_KEY`, `SMS_RECIPIENTS` and friends) are listed i
 A second, separately trained YOLOv8 model detects weapons. It is **optional**: put the weights at `inference-service/models/weapon_detection.pt` (or set `WEAPON_MODEL_PATH` / `WEAPON_MODEL_DOWNLOAD_URL`) to switch it on. Without it, only people are detected and the status bar shows "weapon detection off".
 
 - The model has one `weapon` class (guns and knives merged). It is found by name, so class order doesn't matter; set `WEAPON_CLASS_NAMES` if yours is named differently.
-- A weapon anywhere in the frame raises a `weapon` alert, always HIGH, with its own cooldown, after it appears in `WEAPON_MIN_CONSECUTIVE_FRAMES` frames in a row (to cut one-frame false alarms).
+- A weapon anywhere in the frame raises a `weapon` alert, always HIGH, with its own cooldown, after it appears in `WEAPON_MIN_FRAMES` of the last `WEAPON_WINDOW_FRAMES` frames (to cut one-frame false alarms without missing a moving knife that blurs out of single frames).
+- **Close-up knives.** The weapon model learned from distant CCTV footage and misses knives held near a webcam. If `inference-service/models/yoloe-11s-seg-pf.pt` (YOLOE, from [ultralytics/assets](https://github.com/ultralytics/assets/releases/tag/v8.3.0), or `KNIFE_MODEL_PATH`) is present, its knife, dagger, machete and sword classes are used as well and reported as `weapon`. Checked on 53 pictures from this project: the knife was found in 5 of 7, and none of the other 46 were flagged. Only a knife touching a detected person counts, so door handles and the like are ignored. Expect misses when the knife is moving fast or badly lit, and it cannot tell a threat from someone cooking.
 - **Blank-camera guard.** On a blank, white or covered camera the model tends to report one box covering almost the whole frame. Weapon boxes larger than `WEAPON_MAX_FRAME_FRACTION` of the frame (default `0.8`) are dropped; set it to `1` to turn the guard off.
 - Person detections still drive the zone logic as before (`zone_intrusion` alerts). Alerts carry a `type` (`zone_intrusion`, `weapon` or `crowd`), and existing databases are upgraded on startup.
 - Training script and dataset layout: see the separate `weapon_training` package.

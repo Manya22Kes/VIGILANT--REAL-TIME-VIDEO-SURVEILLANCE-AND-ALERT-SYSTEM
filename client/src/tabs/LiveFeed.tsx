@@ -4,6 +4,8 @@ import { useCameraStatus } from "../lib/cameraStatus";
 import { useAuth } from "../lib/authContext";
 import ZoneEditor from "../components/ZoneEditor";
 import SettingsPanel from "../components/SettingsPanel";
+import CircuitBackdrop from "../components/CircuitBackdrop";
+import { useMediaQuery } from "../lib/useMediaQuery";
 
 // Frames are sent one at a time: the next capture starts only after the previous detection
 // has come back (plus this short pause), so requests never pile up and the feed runs as
@@ -21,6 +23,9 @@ const MAX_FRAME_H = 720;
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const heightForAspect = (w: number, h: number) =>
   w > 0 && h > 0 ? Math.min(MAX_FRAME_H, Math.max(MIN_FRAME_H, Math.round((FRAME_W * h) / w))) : DEFAULT_FRAME_H;
+
+// The side art fills whatever is left beside the centred column (max-w-[640px] plus a gap).
+const SIDE = "hidden lg:block inset-y-0 w-[calc(50%-352px)]";
 
 type Mode = "idle" | "camera" | "video" | "image";
 
@@ -184,7 +189,10 @@ export default function LiveFeed() {
   const startCamera = useCallback(async () => {
     setError(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        // As sharp as the camera allows, up to 720p: a knife is only a few pixels wide at 640x480.
+        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
       if (videoRef.current) videoRef.current.srcObject = stream;
       setCameraState("active");
       setMode("camera");
@@ -289,111 +297,121 @@ export default function LiveFeed() {
   useEffect(() => () => stopSource(), [stopSource]);
 
   const isActive = mode !== "idle";
+  const hasSideSpace = useMediaQuery("(min-width: 64rem)");
 
   return (
-    <div className="flex-1 p-10 bg-[#050608] font-mono text-[#93a2a8]">
-      <div className="text-sm tracking-wide text-[#4de8f5] mb-6">
-        <span style={{ color: "#2f5a62" }}>—— </span>live feed
-      </div>
-      <div className="flex items-center justify-center gap-3 mb-5 mx-auto" style={{ width: FRAME_W }}>
-        {!isActive ? (
-          <>
-            <button onClick={startCamera} className="px-5 py-2.5 text-sm tracking-wide border border-[#1f4952] text-[#4de8f5] hover:bg-[#0f2226] rounded">
-              start camera
+    <div className="relative flex-1 min-h-0 overflow-hidden bg-[#050608] font-mono text-[#93a2a8]">
+      {hasSideSpace && (
+        <>
+          <CircuitBackdrop mirrored className={`${SIDE} left-0 mask-r-from-40% mask-r-to-100%`} />
+          <CircuitBackdrop className={`${SIDE} right-0 mask-l-from-40% mask-l-to-100%`} />
+        </>
+      )}
+      <div className="absolute inset-0 overflow-auto scheme-dark px-4 py-6 md:p-10">
+        <div className="rise-in text-sm tracking-wide text-[#4de8f5] mb-6 mx-auto max-w-[640px]">
+          <span style={{ color: "#2f5a62" }}>—— </span>live feed
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-3 mb-5 mx-auto max-w-[640px]">
+          {!isActive ? (
+            <>
+              <button onClick={startCamera} className="px-5 py-2.5 text-sm tracking-wide border border-[#1f4952] text-[#4de8f5] hover:bg-[#0f2226] rounded">
+                start camera
+              </button>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="px-5 py-2.5 text-sm tracking-wide border border-[#2a3a40] text-[#93a2a8] hover:bg-[#0f1a1d] rounded"
+              >
+                upload media instead
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,video/mp4"
+                className="hidden"
+                onChange={handleFileChange}
+              />
+            </>
+          ) : (
+            <button onClick={stopSource} className="px-5 py-2.5 text-sm tracking-wide border border-[#4a1f1a] text-[#ff6b5e] hover:bg-[#22110d] rounded">
+              {mode === "image" ? "clear" : "stop"}
             </button>
+          )}
+          {mode === "camera" && (
             <button
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => setFlipCamera((f) => !f)}
+              title="mirror the camera left/right"
               className="px-5 py-2.5 text-sm tracking-wide border border-[#2a3a40] text-[#93a2a8] hover:bg-[#0f1a1d] rounded"
             >
-              upload media instead
+              flip camera: {flipCamera ? "on" : "off"}
             </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,video/mp4"
-              className="hidden"
-              onChange={handleFileChange}
+          )}
+          {!isEditingZone && (
+            <button
+              onClick={() => setIsEditingZone(true)}
+              disabled={!zone}
+              className="px-5 py-2.5 text-sm tracking-wide border border-[#2a3a40] text-[#93a2a8] hover:bg-[#0f1a1d] rounded disabled:opacity-40"
+            >
+              edit zone
+            </button>
+          )}
+          {error && <span className="text-sm text-[#ff6b5e]">{error}</span>}
+        </div>
+
+        {/* Everything in the frame is sized in percent of this box, so it scales down on phones. */}
+        <div className="relative border border-[#132227] mx-auto max-w-[642px]">
+          <div className="relative w-full" style={{ aspectRatio: `${FRAME_W} / ${frameH}` }}>
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              controls={mode === "video"}
+              onLoadedMetadata={(e) => setFrameH(heightForAspect(e.currentTarget.videoWidth, e.currentTarget.videoHeight))}
+              className="w-full h-full"
+              style={{
+                objectFit: "fill",
+                background: "#0a0f12",
+                display: mode === "image" ? "none" : "block",
+                transform: mode === "camera" && flipCamera ? "scaleX(-1)" : undefined,
+              }}
             />
-          </>
-        ) : (
-          <button onClick={stopSource} className="px-5 py-2.5 text-sm tracking-wide border border-[#4a1f1a] text-[#ff6b5e] hover:bg-[#22110d] rounded">
-            {mode === "image" ? "clear" : "stop"}
-          </button>
-        )}
-        {mode === "camera" && (
-          <button
-            onClick={() => setFlipCamera((f) => !f)}
-            title="mirror the camera left/right"
-            className="px-5 py-2.5 text-sm tracking-wide border border-[#2a3a40] text-[#93a2a8] hover:bg-[#0f1a1d] rounded"
-          >
-            flip camera: {flipCamera ? "on" : "off"}
-          </button>
-        )}
-        {!isEditingZone && (
-          <button
-            onClick={() => setIsEditingZone(true)}
-            disabled={!zone}
-            className="px-5 py-2.5 text-sm tracking-wide border border-[#2a3a40] text-[#93a2a8] hover:bg-[#0f1a1d] rounded disabled:opacity-40"
-          >
-            edit zone
-          </button>
-        )}
-        {error && <span className="text-sm text-[#ff6b5e]">{error}</span>}
-      </div>
+            <img
+              ref={imageRef}
+              alt=""
+              className="absolute inset-0 w-full h-full"
+              style={{ objectFit: "fill", background: "#0a0f12", display: mode === "image" ? "block" : "none" }}
+            />
+            <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />
+            {!isActive && (
+              <div className="absolute inset-0 flex items-center justify-center text-sm text-[#7c9098]">
+                camera inactive
+              </div>
+            )}
+          </div>
+          {isEditingZone && zone && (
+            <ZoneEditor key={frameH} width={FRAME_W} height={frameH} initialZone={zone} onSave={saveZone} onCancel={() => setIsEditingZone(false)} saving={savingZone} />
+          )}
+        </div>
 
-      <div className="relative border border-[#132227] mx-auto" style={{ width: FRAME_W + 2, height: isEditingZone ? frameH + 40 : frameH }}>
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
-          controls={mode === "video"}
-          onLoadedMetadata={(e) => setFrameH(heightForAspect(e.currentTarget.videoWidth, e.currentTarget.videoHeight))}
-          className="block"
-          style={{
-            width: FRAME_W,
-            height: frameH,
-            objectFit: "fill",
-            background: "#0a0f12",
-            display: mode === "image" ? "none" : "block",
-            transform: mode === "camera" && flipCamera ? "scaleX(-1)" : undefined,
-          }}
-        />
-        <img
-          ref={imageRef}
-          alt=""
-          className="absolute top-0 left-0"
-          style={{ width: FRAME_W, height: frameH, objectFit: "fill", background: "#0a0f12", display: mode === "image" ? "block" : "none" }}
-        />
-        <canvas ref={canvasRef} className="absolute top-0 left-0 pointer-events-none" style={{ width: FRAME_W, height: frameH }} />
-        {!isActive && (
-          <div className="absolute top-0 left-0 flex items-center justify-center text-sm text-[#4a5a63]" style={{ width: FRAME_W, height: frameH }}>
-            camera inactive
+        {crowd && (
+          <div className="mt-3 mx-auto max-w-[640px] text-xs" style={{ color: crowd.count >= crowd.threshold ? "#f2b94d" : "#4a5a63" }}>
+            people detected: {crowd.count}{crowd.dense ? " (dense scan)" : ""} · crowd alert at {crowd.threshold}
           </div>
         )}
-        {isEditingZone && zone && (
-          <ZoneEditor key={frameH} width={FRAME_W} height={frameH} initialZone={zone} onSave={saveZone} onCancel={() => setIsEditingZone(false)} saving={savingZone} />
+
+        <SettingsPanel />
+
+        {lastAlert && (
+          <div className="mt-5 mx-auto max-w-md border border-[#1f4952] p-4 text-sm">
+            <div className="text-[#ff6b5e] mb-1">
+              latest alert · {lastAlert.type === "weapon" ? "weapon detected" : lastAlert.type === "crowd" ? "crowd" : "zone intrusion"} · severity {lastAlert.severity}
+            </div>
+            <div className="text-[#93a2a8]">
+              confidence {(lastAlert.confidence * 100).toFixed(1)}% · {lastAlert.num_detections} detection(s) · {new Date(lastAlert.timestamp).toLocaleTimeString()}
+            </div>
+          </div>
         )}
       </div>
-
-      {crowd && (
-        <div className="mt-3 mx-auto text-xs" style={{ width: FRAME_W, color: crowd.count >= crowd.threshold ? "#f2b94d" : "#4a5a63" }}>
-          people detected: {crowd.count}{crowd.dense ? " (dense scan)" : ""} · crowd alert at {crowd.threshold}
-        </div>
-      )}
-
-      <SettingsPanel />
-
-      {lastAlert && (
-        <div className="mt-5 mx-auto max-w-md border border-[#1f4952] p-4 text-sm">
-          <div className="text-[#ff6b5e] mb-1">
-            latest alert · {lastAlert.type === "weapon" ? "weapon detected" : lastAlert.type === "crowd" ? "crowd" : "zone intrusion"} · severity {lastAlert.severity}
-          </div>
-          <div className="text-[#93a2a8]">
-            confidence {(lastAlert.confidence * 100).toFixed(1)}% · {lastAlert.num_detections} detection(s) · {new Date(lastAlert.timestamp).toLocaleTimeString()}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

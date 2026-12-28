@@ -25,16 +25,18 @@ export async function stub(handler) {
 // Runs the real server with a temporary database. No .env is read and SMS is off, so a
 // test can never touch real data, send a text or use a real key.
 export async function startServer(env = {}, dir = fs.mkdtempSync(path.join(os.tmpdir(), "vigilant-test-"))) {
+  const person = { label: "person", confidence: 0.9, bbox: [40, 40, 60, 60] };
   const inference = await stub((req, res) => {
     res.setHeader("content-type", "application/json");
     res.end(
       JSON.stringify(
         req.url.startsWith("/health")
           ? { model_source: "custom", weapon_model: "loaded" }
-          : { detections: [{ label: "person", confidence: 0.9, bbox: [40, 40, 60, 60] }], image_width: 100, image_height: 100 },
+          : { detections: [person, ...inference.weapons], image_width: 100, image_height: 100 },
       ),
     );
   });
+  inference.weapons = []; // a test can put weapon detections in here
   const hibp = await stub((req, res) => res.end("0000000000000000000000000000000000A:1"));
   const child = spawn(process.execPath, ["src/index.js"], {
     cwd: ROOT,
@@ -84,6 +86,7 @@ export async function startServer(env = {}, dir = fs.mkdtempSync(path.join(os.tm
     request,
     log: () => log,
     exitCode: () => child.exitCode,
+    showWeapons: (weapons) => (inference.weapons = weapons),
     login: async (extra = {}) => {
       const res = await request("/api/auth/login", { method: "POST", json: { password: PASSWORD, ...extra } });
       return { res, cookie: (res.headers.get("set-cookie") ?? "").split(";")[0] };

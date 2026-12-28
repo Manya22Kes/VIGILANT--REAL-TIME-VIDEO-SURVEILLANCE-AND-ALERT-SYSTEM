@@ -15,7 +15,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 *
 let lastZoneAlertTime = 0;
 let lastWeaponAlertTime = 0;
 let lastCrowdAlertTime = 0;
-let weaponStreak = 0; // consecutive frames in which a weapon was detected
+let weaponFrames = []; // for each recent frame, whether a weapon was detected
 let crowdStreak = 0; // consecutive frames in which the crowd threshold was reached
 
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -44,6 +44,7 @@ detectRouter.post("/", upload.single("frame"), async (req, res) => {
     const url =
       `${config.inferenceServiceUrl}/detect?confidence=${personConf}` +
       `&weapon_confidence=${settings.weaponConfidenceThreshold}` +
+      `&knife_confidence=${settings.knifeConfidenceThreshold}` +
       `&imgsz=${settings.detectionSize}` +
       `&dense=${settings.denseCounting}`;
     // Timeout so a stuck inference service can't freeze the live feed forever.
@@ -95,11 +96,12 @@ detectRouter.post("/", upload.single("frame"), async (req, res) => {
   const snapshot = () => (snapshotPath === undefined ? (snapshotPath = saveSnapshot(req.file.buffer)) : snapshotPath);
   const alerts = [];
 
-  // 3a. Weapon alert: a weapon anywhere in view is always HIGH. It must be seen
-  // in several consecutive frames (WEAPON_MIN_CONSECUTIVE_FRAMES) to cut down on
-  // one-frame false positives, and has its own cooldown.
-  weaponStreak = weapons.length > 0 ? weaponStreak + 1 : 0;
-  if (weaponStreak >= config.weaponMinConsecutiveFrames) {
+  // 3a. Weapon alert: a weapon anywhere in view is always HIGH. It must be seen in
+  // WEAPON_MIN_FRAMES of the last WEAPON_WINDOW_FRAMES frames to cut down on one-frame
+  // false positives, and has its own cooldown. It fires on a frame that shows the weapon,
+  // so the snapshot does too.
+  weaponFrames = [...weaponFrames, weapons.length > 0].slice(-config.weaponWindowFrames);
+  if (weapons.length > 0 && weaponFrames.filter(Boolean).length >= config.weaponMinFrames) {
     const secondsSinceLast = (Date.now() - lastWeaponAlertTime) / 1000;
     if (secondsSinceLast > config.weaponCooldownSeconds) {
       const record = {

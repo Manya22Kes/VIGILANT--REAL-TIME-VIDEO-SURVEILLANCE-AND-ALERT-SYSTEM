@@ -7,6 +7,7 @@ import { statements } from "../db.js";
 export const SETTING_DEFS = {
   confidenceThreshold: { type: "number", min: 0.05, max: 0.95, default: config.confidenceThreshold },
   weaponConfidenceThreshold: { type: "number", min: 0.05, max: 0.95, default: config.weaponConfidenceThreshold },
+  knifeConfidenceThreshold: { type: "number", min: 0.02, max: 0.95, default: config.knifeConfidenceThreshold },
   crowdConfidence: { type: "number", min: 0.05, max: 0.95, default: config.crowdConfidence },
   cooldownSeconds: { type: "integer", min: 1, max: 120, default: config.alertCooldownSeconds },
   crowdThreshold: { type: "integer", min: 2, max: 100, default: config.crowdThreshold },
@@ -40,6 +41,7 @@ function defaults() {
 const SAFE_DEFAULTS = {
   confidenceThreshold: 0.5,
   weaponConfidenceThreshold: 0.5,
+  knifeConfidenceThreshold: 0.05,
   crowdConfidence: 0.35,
   cooldownSeconds: 10,
   crowdThreshold: 4,

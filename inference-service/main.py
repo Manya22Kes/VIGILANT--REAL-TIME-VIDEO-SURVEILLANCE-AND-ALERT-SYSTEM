@@ -8,9 +8,10 @@ receive an image, return labelled bounding boxes. All product logic
 Two detectors:
   1. person model  (models/best.pt)              -> label "person"
   2. weapon model  (models/weapon_detection.pt)  -> label "weapon"   (optional)
+  3. knife model   (models/yoloe-11s-seg-pf.pt)  -> label "weapon"   (optional)
 
-If the weapon weights are not present the service still works and simply
-returns person detections only; /health says so, so nothing is faked.
+If the weapon or knife weights are not present the service still works without
+them; /health says so, so nothing is faked.
 
 Only this machine may call it. To run it on a separate machine, set the same
 INFERENCE_API_KEY here and in server/.env; every request must then carry that key.
@@ -67,6 +68,16 @@ WEAPON_CLASS_NAMES = [
 # more than this fraction of the frame area are discarded. Set to 1 to turn the guard off.
 WEAPON_MAX_FRAME_FRACTION = float(os.environ.get("WEAPON_MAX_FRAME_FRACTION", "0.8"))
 
+# ---- knife model (optional) ---------------------------------------------
+# The weapon model was trained on distant CCTV footage and misses knives held near a webcam.
+# This is YOLOE, a general-purpose model that knows about 4,500 everyday objects; the blades
+# below are reported as "weapon" too. Its scores for a thin blade in a dim webcam picture are
+# low (0.05 to 0.45) but it scores almost nothing on scenes without one, so the cut-off is low.
+KNIFE_MODEL_PATH = os.environ.get("KNIFE_MODEL_PATH", os.path.join(HERE, "models", "yoloe-11s-seg-pf.pt"))
+KNIFE_CLASS_NAMES = {"knife", "kitchen knife", "steak knife", "pocketknife", "dagger", "machete", "sword"}
+# A knife is only a few pixels wide at the normal 640; at this size it is found far more often.
+KNIFE_IMGSZ = int(os.environ.get("KNIFE_IMGSZ", "960"))
+
 INFERENCE_API_KEY = os.environ.get("INFERENCE_API_KEY", "")
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 # A small file can unpack into a huge picture and exhaust memory. 50 megapixels covers phone photos.
@@ -100,6 +111,10 @@ _model_source = None
 _weapon_model = None
 _weapon_status = "not_loaded_yet"  # not_loaded_yet | loaded | missing
 _weapon_class_ids: list[int] = []
+
+_knife_model = None
+_knife_status = "not_loaded_yet"  # not_loaded_yet | loaded | missing
+_knife_class_ids: list[int] = []
 
 
 def _download_model(url: str, dest_path: str, expected_sha256: str | None):
@@ -187,6 +202,49 @@ def get_weapon_model():
     return _weapon_model
 
 
+def get_knife_model():
+    """Returns the knife model, or None if its weights are not available."""
+    global _knife_model, _knife_status, _knife_class_ids
+    if _knife_model is not None or _knife_status == "missing":
+        return _knife_model
+    if os.path.exists(KNIFE_MODEL_PATH):
+        from ultralytics import YOLO
+
+        model = YOLO(KNIFE_MODEL_PATH)
+        _knife_class_ids = [int(i) for i, name in model.names.items() if name in KNIFE_CLASS_NAMES]
+        if _knife_class_ids:
+            logger.info(f"Loaded knife model {KNIFE_MODEL_PATH}")
+            _knife_model, _knife_status = model, "loaded"
+            return _knife_model
+    logger.warning(f"No usable knife model at {KNIFE_MODEL_PATH}; close-up knives will often be missed.")
+    _knife_status = "missing"
+    return None
+
+
+def _overlap(a, b):
+    """Intersection over union of two boxes."""
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return w * h / (area(a) + area(b) - w * h)
+
+
+def _touching_people(knives, people):
+    """Drops knives away from everyone: at this low cut-off, door handles and the like score too."""
+    return [k for k in knives if any(_overlap(k["bbox"], p["bbox"]) > 0 for p in people)]
+
+
+def _merge_weapons(detections):
+    """One box per weapon when both models found the same one, keeping the more confident."""
+    kept = []
+    for d in sorted(detections, key=lambda d: -d["confidence"]):
+        if all(_overlap(d["bbox"], k["bbox"]) < 0.5 for k in kept):
+            kept.append(d)
+    return kept
+
+
 def _boxes_to_detections(result, label: str):
     out = []
     for box in result.boxes:
@@ -206,15 +264,17 @@ def _drop_frame_filling(detections, width: int, height: int):
 
 @app.get("/health")
 def health():
-    if _weapon_status == "not_loaded_yet":
-        # Don't load the model just to answer a health check; report whether weights exist.
-        weapon_status = "available" if os.path.exists(WEAPON_MODEL_PATH) else "missing"
-    else:
-        weapon_status = _weapon_status
+    # Don't load a model just to answer a health check; report whether its weights exist.
+    def status(current, path):
+        if current != "not_loaded_yet":
+            return current
+        return "available" if os.path.exists(path) else "missing"
+
     return {
         "status": "ok",
         "model_source": _model_source or "not_loaded_yet",
-        "weapon_model": weapon_status,
+        "weapon_model": status(_weapon_status, WEAPON_MODEL_PATH),
+        "knife_model": status(_knife_status, KNIFE_MODEL_PATH),
     }
 
 
@@ -223,6 +283,7 @@ def detect(
     file: UploadFile = File(...),
     confidence: float = Query(0.5, ge=0.0, le=1.0),
     weapon_confidence: float = Query(0.5, ge=0.0, le=1.0),
+    knife_confidence: float = Query(0.05, ge=0.0, le=1.0),
     imgsz: int = Query(640, ge=320, le=1280),
     dense: int = Query(0, ge=0, le=1),
 ):
@@ -266,10 +327,18 @@ def detect(
             ]
             dense_pass = True
 
+        weapons = []
         weapon_model = get_weapon_model()
         if weapon_model is not None:
             weapon_result = weapon_model(frame, conf=weapon_confidence, imgsz=imgsz, classes=_weapon_class_ids, verbose=False)[0]
-            detections += _drop_frame_filling(_boxes_to_detections(weapon_result, "weapon"), image.width, image.height)
+            weapons += _boxes_to_detections(weapon_result, "weapon")
+        knife_model = get_knife_model()
+        if knife_model is not None:
+            # Stretching the contrast makes a thin blade stand out in a dim room.
+            clearer = ImageOps.autocontrast(image, cutoff=2)
+            knife_result = knife_model(clearer, conf=knife_confidence, imgsz=KNIFE_IMGSZ, classes=_knife_class_ids, verbose=False)[0]
+            weapons += _touching_people(_boxes_to_detections(knife_result, "weapon"), detections)
+        detections += _merge_weapons(_drop_frame_filling(weapons, image.width, image.height))
 
     return JSONResponse({
         "detections": detections,
@@ -278,5 +347,6 @@ def detect(
         "image_height": image.height,
         "model_source": _model_source,
         "weapon_model": _weapon_status,
+        "knife_model": _knife_status,
         "dense_pass": dense_pass,
     })

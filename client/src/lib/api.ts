@@ -25,6 +25,7 @@ export interface Stats {
 export interface LiveSettings {
   confidenceThreshold: number;
   weaponConfidenceThreshold: number;
+  knifeConfidenceThreshold: number;
   crowdConfidence: number;
   cooldownSeconds: number;
   crowdThreshold: number;

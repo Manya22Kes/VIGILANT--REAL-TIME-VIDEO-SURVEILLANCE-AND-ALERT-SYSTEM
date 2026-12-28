@@ -4,6 +4,7 @@ Run from inference-service/:  python -m unittest discover tests
 """
 import hashlib
 import io
+import json
 import os
 import struct
 import sys
@@ -31,8 +32,8 @@ def request(host="127.0.0.1", key=None):
 def detect(raw):
     upload = UploadFile(io.BytesIO(raw), filename="f", headers=Headers({"content-type": "image/png"}))
     fake_model = lambda *a, **k: [SimpleNamespace(boxes=[])]
-    with mock.patch.object(main, "get_model", return_value=fake_model), mock.patch.object(main, "get_weapon_model", return_value=None):
-        return main.detect(upload, 0.5, 0.5, 640, 0)
+    with mock.patch.object(main, "get_model", return_value=fake_model), mock.patch.object(main, "get_weapon_model", return_value=None), mock.patch.object(main, "get_knife_model", return_value=None):
+        return main.detect(upload, 0.5, 0.5, 0.3, 640, 0)
 
 
 def encoded(fmt):
@@ -87,6 +88,43 @@ class Uploads(unittest.TestCase):
 
         header = struct.pack(">IIBBBBB", 10_000, 6_000, 8, 2, 0, 0, 0)  # 60 megapixels in a few bytes
         self.assertEqual(self.rejected(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", b"")), 413)
+
+
+class Weapons(unittest.TestCase):
+    def test_the_same_weapon_found_by_both_models_is_counted_once(self):
+        gun = {"label": "weapon", "confidence": 0.6, "bbox": [10, 10, 50, 50]}
+        same = {"label": "weapon", "confidence": 0.8, "bbox": [12, 11, 52, 49]}
+        other = {"label": "weapon", "confidence": 0.4, "bbox": [200, 10, 240, 50]}
+        self.assertEqual(main._merge_weapons([gun, other, same]), [same, other])
+
+    def test_a_knife_shape_away_from_every_person_is_ignored(self):
+        person = {"label": "person", "confidence": 0.9, "bbox": [100, 0, 300, 400]}
+        held = {"label": "weapon", "confidence": 0.1, "bbox": [280, 100, 340, 120]}
+        door_handle = {"label": "weapon", "confidence": 0.1, "bbox": [0, 300, 18, 460]}
+        self.assertEqual(main._touching_people([held, door_handle], [person]), [held])
+        self.assertEqual(main._touching_people([held], []), [])
+
+    def test_knives_are_reported_as_weapons_at_their_own_confidence(self):
+        class Row(list):
+            tolist = lambda self: list(self)
+
+        asked = {}
+
+        def knife_model(frame, **kwargs):
+            asked.update(kwargs)
+            box = SimpleNamespace(xyxy=[Row([1, 1, 4, 4])], conf=[SimpleNamespace(item=lambda: 0.44)])
+            return [SimpleNamespace(boxes=[box])]
+
+        upload = UploadFile(io.BytesIO(encoded("JPEG")), filename="f", headers=Headers({"content-type": "image/jpeg"}))
+        person = SimpleNamespace(xyxy=[Row([0, 0, 5, 8])], conf=[SimpleNamespace(item=lambda: 0.9)])
+        with (
+            mock.patch.object(main, "get_model", return_value=lambda *a, **k: [SimpleNamespace(boxes=[person])]),
+            mock.patch.object(main, "get_weapon_model", return_value=None),
+            mock.patch.object(main, "get_knife_model", return_value=knife_model),
+        ):
+            body = json.loads(main.detect(upload, 0.5, 0.5, 0.3, 640, 0).body)
+        self.assertEqual(asked["conf"], 0.3)
+        self.assertEqual(body["detections"][1:], [{"label": "weapon", "confidence": 0.44, "bbox": [1, 1, 4, 4]}])
 
 
 class ModelDownload(unittest.TestCase):

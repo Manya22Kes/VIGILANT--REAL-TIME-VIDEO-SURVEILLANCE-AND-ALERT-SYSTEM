@@ -45,7 +45,7 @@ export default function AlertsHistory() {
   }, []);
 
   return (
-    <div className="flex-1 p-6 bg-[#050608] font-mono text-[#93a2a8] overflow-auto">
+    <div className="flex-1 p-4 sm:p-6 bg-[#050608] font-mono text-[#93a2a8] overflow-auto">
       <div className="flex items-center justify-between mb-4">
         <div className="text-sm tracking-wide text-[#4de8f5]">{alerts.length} alert{alerts.length !== 1 ? "s" : ""} logged</div>
         <a
@@ -63,7 +63,7 @@ export default function AlertsHistory() {
 
       <div className="flex flex-col gap-2">
         {alerts.map((a) => (
-          <div key={a.id} className="flex items-center gap-4 border border-[#132227] px-4 py-3 text-xs">
+          <div key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 border border-[#132227] px-4 py-3 text-xs">
             <span
               className="px-2 py-0.5 rounded text-[10px] font-bold"
               style={{ color: severityColor[a.severity], border: `1px solid ${severityColor[a.severity]}` }}
@@ -81,11 +81,11 @@ export default function AlertsHistory() {
             <span>{a.type === "crowd" ? `${a.num_detections} people` : `${a.num_detections} detection(s)`}</span>
             {a.type === "zone_intrusion" && <span>{a.time_in_zone.toFixed(1)}s in zone</span>}
             {a.snapshot_path && (
-              <span className="ml-auto flex gap-4">
-                <a href={api.snapshotUrl(a.snapshot_path)} target="_blank" rel="noreferrer" className="text-[#4de8f5] hover:underline">
+              <span className="w-full sm:w-auto sm:ml-auto flex gap-6 sm:gap-4">
+                <a href={api.snapshotUrl(a.snapshot_path)} target="_blank" rel="noreferrer" className="pointer-coarse:py-2 text-[#4de8f5] hover:underline">
                   view snapshot
                 </a>
-                <a href={api.snapshotDownloadUrl(a.id)} className="text-[#93a2a8] hover:underline">
+                <a href={api.snapshotDownloadUrl(a.id)} className="pointer-coarse:py-2 text-[#93a2a8] hover:underline">
                   download
                 </a>
               </span>

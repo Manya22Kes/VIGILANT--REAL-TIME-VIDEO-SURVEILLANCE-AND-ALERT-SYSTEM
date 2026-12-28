@@ -62,7 +62,7 @@ export default function Login() {
   };
 
   return (
-    <div className="flex-1 flex items-center justify-center h-screen bg-[#050608] font-mono text-[#93a2a8]">
+    <div className="flex-1 flex items-center justify-center h-dvh p-4 bg-[#050608] font-mono text-[#93a2a8]">
       <form onSubmit={submit} className="w-full max-w-xs border border-[#132227] p-6 rounded">
         <div className="text-[#f5f8f9] font-bold tracking-widest mb-6">VIGILANT.</div>
         <label className="block text-[11px] tracking-wide mb-2">admin password</label>
@@ -71,7 +71,7 @@ export default function Login() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           autoFocus
-          className="w-full px-3 py-2 mb-3 bg-[#070b0d] border border-[#1f4952] text-[#f5f8f9] text-xs rounded outline-none focus:border-[#4de8f5]"
+          className="w-full px-3 py-2 mb-3 bg-[#070b0d] border border-[#1f4952] text-[#f5f8f9] text-base sm:text-xs rounded outline-none focus:border-[#4de8f5]"
         />
         {codeRequired && (
           <>
@@ -82,7 +82,7 @@ export default function Login() {
               maxLength={6}
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-              className="w-full px-3 py-2 mb-3 bg-[#070b0d] border border-[#1f4952] text-[#f5f8f9] text-xs rounded outline-none focus:border-[#4de8f5]"
+              className="w-full px-3 py-2 mb-3 bg-[#070b0d] border border-[#1f4952] text-[#f5f8f9] text-base sm:text-xs rounded outline-none focus:border-[#4de8f5]"
             />
           </>
         )}

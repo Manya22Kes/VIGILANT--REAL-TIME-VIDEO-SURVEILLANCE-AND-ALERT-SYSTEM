@@ -34,16 +34,19 @@ export default function CapabilitiesSection() {
   const [active, setActive] = useState(0);
 
   return (
-    <div className="relative px-16 py-20 font-mono" style={{ background: "#050608" }}>
+    <div className="relative px-5 py-12 md:px-16 md:py-20 font-mono" style={{ background: "#050608" }}>
       <div className="text-sm tracking-wide text-[#4de8f5] mb-4">
         <span style={{ color: "#2f5a62" }}>—— </span>capabilities manifesto
       </div>
-      <div style={{ fontFamily: "Arial, sans-serif", fontWeight: 800, lineHeight: 1.05, marginBottom: 56, maxWidth: 920 }}>
-        <span style={{ fontSize: 44, color: "#f5f8f9" }}>FOUR STAGES. </span>
-        <span style={{ fontSize: 44, color: "transparent", WebkitTextStroke: "1.5px #4de8f5" }}>ONE RESTRICTED ZONE.</span>
+      <div
+        className="text-[clamp(28px,8.5vw,44px)] mb-9 md:mb-14"
+        style={{ fontFamily: "Arial, sans-serif", fontWeight: 800, lineHeight: 1.05, maxWidth: 920 }}
+      >
+        <span style={{ color: "#f5f8f9" }}>FOUR STAGES. </span>
+        <span style={{ color: "transparent", WebkitTextStroke: "1.5px #4de8f5" }}>ONE RESTRICTED ZONE.</span>
       </div>
 
-      <div className="flex flex-wrap gap-16" style={{ maxWidth: 1160 }}>
+      <div className="flex flex-wrap gap-10 md:gap-16" style={{ maxWidth: 1320 }}>
         <div style={{ flex: "1 1 460px" }}>
           {SYSTEMS.map((s, i) => {
             const isActive = i === active;
@@ -108,7 +111,7 @@ export default function CapabilitiesSection() {
           </div>
         </div>
 
-        <div style={{ position: "sticky", top: 24, alignSelf: "flex-start" }}>
+        <div className="max-w-[640px]" style={{ flex: "1 1 440px", minWidth: 0, position: "sticky", top: 24, alignSelf: "flex-start" }}>
           <div className="text-[10px] tracking-wide text-[#6b8890] mb-3">live detection, illustrated</div>
           <SurveillancePanel channel={`CH.0${active + 1}`} />
         </div>

@@ -23,11 +23,14 @@ export const config = {
   inferenceApiKey: process.env.INFERENCE_API_KEY || "",
   confidenceThreshold: Number(process.env.CONFIDENCE_THRESHOLD || 0.5),
   alertCooldownSeconds: Number(process.env.ALERT_COOLDOWN_SECONDS || 10),
-  // Weapon alerts: own confidence cut-off and cooldown, and a weapon must be seen
-  // in this many consecutive frames before an alert fires (set to 1 to disable).
+  // Weapon alerts: own confidence cut-offs and cooldown. A weapon must be seen in this many
+  // of the last weaponWindowFrames frames before an alert fires (set to 1 to disable). They
+  // need not be consecutive: a moving knife blurs and drops out of single frames.
   weaponConfidenceThreshold: Number(process.env.WEAPON_CONFIDENCE_THRESHOLD || 0.5),
+  knifeConfidenceThreshold: Number(process.env.KNIFE_CONFIDENCE_THRESHOLD || 0.05),
   weaponCooldownSeconds: Number(process.env.WEAPON_COOLDOWN_SECONDS || 5),
-  weaponMinConsecutiveFrames: Math.max(1, Number(process.env.WEAPON_MIN_CONSECUTIVE_FRAMES || 2)),
+  weaponMinFrames: Math.max(1, Number(process.env.WEAPON_MIN_FRAMES || 2)),
+  weaponWindowFrames: Math.max(1, Number(process.env.WEAPON_WINDOW_FRAMES || 4)),
   // Crowd alerts: raised when this many people are in view (live-adjustable from the UI).
   // People are counted at a lower confidence than zone alerts use, because partly hidden
   // and distant people in a crowd score lower. Must be seen in N consecutive frames.

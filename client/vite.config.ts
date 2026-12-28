@@ -12,7 +12,7 @@ function contentSecurityPolicy(apiOrigin: string): Plugin {
     'frame-src https://challenges.cloudflare.com',
     "style-src 'self'",
     `img-src 'self' blob: data: ${apiOrigin}`,
-    'media-src blob:',
+    "media-src 'self' blob:",
     `connect-src 'self' ${apiOrigin}`,
     "base-uri 'none'",
     "form-action 'self'",
