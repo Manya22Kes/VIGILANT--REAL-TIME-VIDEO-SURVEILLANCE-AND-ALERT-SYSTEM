@@ -1,6 +1,8 @@
 import express from "express";
 import multer from "multer";
 import cors from "cors";
+import helmet from "helmet";
+import { rateLimit } from "express-rate-limit";
 import { config } from "./config.js";
 import "./db.js"; // ensures schema exists before routes touch it
 import { requireAuth, requireAllowedOrigin } from "./middleware/requireAuth.js";
@@ -15,9 +17,44 @@ import { smsRouter } from "./routes/sms.js";
 import { isPasswordLeaked } from "./lib/leakedPassword.js";
 
 const app = express();
+app.set("trust proxy", config.trustProxy);
+
+// The API only serves JSON, CSV and images, so nothing in a response may ever run or be framed.
+app.use(
+  helmet({
+    contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+    crossOriginResourcePolicy: { policy: "same-site" }, // the UI is another port or subdomain
+    referrerPolicy: { policy: "no-referrer" },
+    xFrameOptions: { action: "deny" },
+  }),
+);
+app.use((req, res, next) => {
+  res.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.set("Cache-Control", "no-store"); // footage and alerts must not stay in shared caches
+  // Production is https only. TLS ends at the reverse proxy, which TRUST_PROXY must cover.
+  if (config.isProduction && !req.secure && req.path !== "/health") {
+    return res.status(403).json({ error: "https is required" });
+  }
+  next();
+});
 
 app.use(cors({ origin: config.corsOrigins, credentials: true }));
 app.use(requireAllowedOrigin);
+
+// Per address and minute. The live feed sends at most 4 frames a second (240 a minute).
+const limit = (max, minutes = 1) =>
+  rateLimit({
+    windowMs: minutes * 60 * 1000,
+    limit: max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "too many requests, slow down" },
+  });
+app.use(["/api", "/snapshots"], limit(600));
+app.use("/api/auth/login", limit(30, 15));
+app.use("/api/detect-frame", limit(300));
+app.use("/api/sms/test", limit(5, 10));
+
 app.use(express.json());
 
 // Public: only the health check and login. Everything registered after requireAuth needs
@@ -55,7 +92,7 @@ if (leaked) {
 }
 if (leaked === null) console.warn("Could not reach Have I Been Pwned to check ADMIN_PASSWORD against known breaches.");
 
-const server = app.listen(config.port, () => {
-  console.log(`VIGILANT server listening on http://localhost:${server.address().port}`);
+const server = app.listen(config.port, config.host, () => {
+  console.log(`VIGILANT server listening on http://${config.host}:${server.address().port}`);
   console.log(`Forwarding detection requests to ${config.inferenceServiceUrl}`);
 });

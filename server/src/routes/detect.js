@@ -47,7 +47,12 @@ detectRouter.post("/", upload.single("frame"), async (req, res) => {
       `&imgsz=${settings.detectionSize}` +
       `&dense=${settings.denseCounting}`;
     // Timeout so a stuck inference service can't freeze the live feed forever.
-    const response = await fetch(url, { method: "POST", body: form, signal: AbortSignal.timeout(30000) });
+    const response = await fetch(url, {
+      method: "POST",
+      body: form,
+      headers: config.inferenceApiKey ? { "X-Inference-Key": config.inferenceApiKey } : {},
+      signal: AbortSignal.timeout(30000),
+    });
     if (!response.ok) {
       // Details go to the server log only; they can name internal paths and addresses.
       console.warn(`[detect] inference service answered ${response.status}: ${(await response.text()).slice(0, 300)}`);

@@ -13,7 +13,14 @@ const isProduction = process.env.NODE_ENV === "production";
 export const config = {
   isProduction,
   port: Number(process.env.PORT || 4000),
+  // Only this machine can connect unless HOST is changed (0.0.0.0 = every network interface).
+  host: process.env.HOST || "127.0.0.1",
+  // Number of reverse proxies in front of the API. Needed for real client addresses (login
+  // lockout, rate limits) and to recognise https. Leave at 0 when there is no proxy.
+  trustProxy: numberOr(process.env.TRUST_PROXY, 0),
   inferenceServiceUrl: process.env.INFERENCE_SERVICE_URL || "http://localhost:8001",
+  // Shared secret for the inference service. Needed when it runs on another machine.
+  inferenceApiKey: process.env.INFERENCE_API_KEY || "",
   confidenceThreshold: Number(process.env.CONFIDENCE_THRESHOLD || 0.5),
   alertCooldownSeconds: Number(process.env.ALERT_COOLDOWN_SECONDS || 10),
   // Weapon alerts: own confidence cut-off and cooldown, and a weapon must be seen
