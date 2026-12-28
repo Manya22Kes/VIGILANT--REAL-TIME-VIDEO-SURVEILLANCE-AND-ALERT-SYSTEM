@@ -10,4 +10,4 @@ opencv-python-headless==4.14.0.94
 numpy==2.5.3
 pillow==13.0.0
 matplotlib==3.11.1
-ultralytics-thop==2.1.6
+ultralytics-thop==2.2.7
