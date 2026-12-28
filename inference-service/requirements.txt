@@ -5,7 +5,7 @@ python-multipart==0.0.37
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch==2.14.0
 torchvision==0.29.0
-ultralytics==8.4.118
+ultralytics==8.4.257
 opencv-python-headless==4.14.0.94
 numpy==2.5.3
 pillow==13.0.0
