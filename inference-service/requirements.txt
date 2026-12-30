@@ -3,7 +3,7 @@ starlette==1.11.2
 uvicorn==0.58.0
 python-multipart==0.0.37
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.14.0
+torch==2.16.0+cpu
 torchvision==0.29.0
 ultralytics==8.4.257
 opencv-python-headless==5.1.0.95
