@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "../config.js";
+import { statements } from "../db.js";
 
 fs.mkdirSync(config.snapshotsDir, { recursive: true });
 
@@ -20,8 +21,7 @@ export function detectImageExtension(buf) {
 let usedBytes = 0;
 for (const name of fs.readdirSync(config.snapshotsDir)) usedBytes += fs.statSync(path.join(config.snapshotsDir, name)).size;
 
-// Returns the snapshot's URL path, or null when the storage quota is full. Old snapshots
-// are evidence, so they are never deleted automatically.
+// Returns the snapshot's URL path, or null when the storage quota is full.
 export function saveSnapshot(buffer) {
   if (usedBytes + buffer.length > config.snapshotQuotaBytes) {
     console.warn("[snapshots] storage quota reached (SNAPSHOT_QUOTA_MB); this alert is logged without a picture");
@@ -33,4 +33,29 @@ export function saveSnapshot(buffer) {
   usedBytes += buffer.length;
   // Served by index.js at /snapshots/<filename>, to logged-in users only
   return `/snapshots/${filename}`;
+}
+
+// Deletes snapshots older than SNAPSHOT_RETENTION_DAYS. The alerts stay in the history,
+// without a picture. A snapshot's age comes from the time in its name, because copying or
+// restoring files changes their dates; files not named by saveSnapshot are left alone.
+export function deleteOldSnapshots() {
+  if (config.snapshotRetentionDays <= 0) return;
+  const cutoff = Date.now() - config.snapshotRetentionDays * 24 * 60 * 60 * 1000;
+  let deleted = 0;
+  for (const name of fs.readdirSync(config.snapshotsDir)) {
+    const m = name.match(/^alert_(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z/);
+    if (!m || !(Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) < cutoff)) continue;
+    const file = path.join(config.snapshotsDir, name);
+    try {
+      const { size } = fs.statSync(file);
+      fs.unlinkSync(file);
+      usedBytes -= size;
+      deleted++;
+    } catch (err) {
+      console.warn(`[snapshots] could not delete ${name}: ${err.message}`); // retried next time
+      continue;
+    }
+    statements.clearSnapshotPath.run(`/snapshots/${name}`);
+  }
+  if (deleted > 0) console.log(`[snapshots] deleted ${deleted} older than ${config.snapshotRetentionDays} days`);
 }

@@ -15,6 +15,7 @@ import { systemRouter } from "./routes/system.js";
 import { settingsRouter } from "./routes/settings.js";
 import { smsRouter } from "./routes/sms.js";
 import { isPasswordLeaked } from "./lib/leakedPassword.js";
+import { deleteOldSnapshots } from "./lib/snapshotStore.js";
 
 const app = express();
 app.set("trust proxy", config.trustProxy);
@@ -91,6 +92,9 @@ if (leaked) {
   process.exit(1);
 }
 if (leaked === null) console.warn("Could not reach Have I Been Pwned to check ADMIN_PASSWORD against known breaches.");
+
+deleteOldSnapshots();
+setInterval(deleteOldSnapshots, 60 * 60 * 1000);
 
 const server = app.listen(config.port, config.host, () => {
   console.log(`VIGILANT server listening on http://${config.host}:${server.address().port}`);

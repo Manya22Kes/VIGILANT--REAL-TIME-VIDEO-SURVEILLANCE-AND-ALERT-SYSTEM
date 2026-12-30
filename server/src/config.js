@@ -47,6 +47,8 @@ export const config = {
   snapshotsDir: process.env.SNAPSHOTS_DIR || path.join(ROOT, "snapshots"),
   // Snapshots stop being saved (alerts are still logged) once the folder reaches this size.
   snapshotQuotaBytes: numberOr(process.env.SNAPSHOT_QUOTA_MB, 2048) * 1024 * 1024,
+  // Snapshots older than this many days are deleted; their alerts stay. 0 = keep forever.
+  snapshotRetentionDays: numberOr(process.env.SNAPSHOT_RETENTION_DAYS, 60),
   // Frontends allowed to call the API with the login cookie (comma separated, exact match).
   corsOrigins: csv(process.env.CORS_ORIGIN || (isProduction ? "" : "http://localhost:5173")),
   adminPassword: process.env.ADMIN_PASSWORD || "",

@@ -55,6 +55,7 @@ export const statements = {
     SELECT * FROM alerts ORDER BY id DESC LIMIT @limit OFFSET @offset
   `),
   getAlert: db.prepare(`SELECT * FROM alerts WHERE id = ?`),
+  clearSnapshotPath: db.prepare(`UPDATE alerts SET snapshot_path = NULL WHERE snapshot_path = ?`),
   listAllAlerts: db.prepare(`SELECT * FROM alerts ORDER BY id ASC`),
   countAll: db.prepare(`SELECT COUNT(*) AS count FROM alerts`),
   countBySeverity: db.prepare(`SELECT severity, COUNT(*) AS count FROM alerts GROUP BY severity`),

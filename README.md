@@ -64,7 +64,7 @@ It's a three-service stack: a Python service that runs a custom-trained YOLOv8 p
 - 📤 **Upload fallback** — no camera handy? Drop in a jpg/png for a single detection pass, or an mp4 to replay it through the same detection loop. Phone photos are rotated by their EXIF orientation before detection, so people are not missed in sideways images.
 - 📐 **Interactive zone editor** — click to place points, drag to reposition, undo, reset to a rectangle, or save. Any polygon, not just a box.
 - ⏱️ **Severity scoring** — a person passing through the edge of the zone scores low; one or two people in the zone are always low, and with three or more people, higher confidence and longer dwell push the rating up (low → medium → high).
-- 🔫 **Weapon detection** — an optional second YOLOv8 model raises an always-HIGH `weapon` alert, confirmed over consecutive frames and guarded against false alarms on blank or covered cameras. See [Weapon detection](#-weapon-detection).
+- 🔫 **Weapon detection** — an optional second YOLOv8 model raises an always-HIGH `weapon` alert, confirmed over several frames and guarded against false alarms on blank or covered cameras. See [Weapon detection](#-weapon-detection).
 - 👥 **Crowd alerts and dense counting** — a `crowd` alert fires when too many people are in view, and a tiled re-scan finds more people in packed scenes.
 - 🎚️ **Live settings panel** — confidence, cooldown, crowd threshold and detection size are adjustable from the Live Feed tab while the system runs, with no restart.
 - 📱 **SMS alerts** — HIGH alerts can be texted to up to several phones through textbee.dev, with an on/off switch, a test button and quota protection. See [SMS alerts](#-sms-alerts-textbeedev).
@@ -180,6 +180,7 @@ Backend (`server/.env`):
 | `TRUST_PROXY`            | `0`                     | Number of reverse proxies in front of the API       |
 | `INFERENCE_API_KEY`      | _(none)_                | Shared secret, needed when the inference service runs on another machine |
 | `SNAPSHOT_QUOTA_MB`      | `2048`                  | Snapshots stop being saved at this size; alerts are still logged |
+| `SNAPSHOT_RETENTION_DAYS` | `60`                    | Snapshots older than this are deleted; their alerts stay (`0` = keep forever) |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | _(off)_ | Cloudflare Turnstile captcha on the login form |
 
 The SMS variables (`TEXTBEE_API_KEY`, `SMS_RECIPIENTS` and friends) are listed in [SMS alerts](#-sms-alerts-textbeedev). The inference service has its own optional environment variables: `MODEL_PATH`, `WEAPON_MODEL_PATH`, `WEAPON_CLASS_NAMES`, `DENSE_TRIGGER`, `INFERENCE_API_KEY` and `WEAPON_MAX_FRAME_FRACTION` (see [Weapon detection](#-weapon-detection)).
@@ -268,9 +269,9 @@ Kept deliberately minimal — this is a single-admin tool, not a multi-user syst
 ## ⚠️ Known limitations
 
 - Dwell, crowd and weapon streak tracking keep in-memory state for a single camera stream, so run one live feed at a time.
-- Snapshots are kept forever; there is no automatic cleanup. New ones stop being saved once the folder reaches `SNAPSHOT_QUOTA_MB`.
+- Snapshots are deleted after 60 days (`SNAPSHOT_RETENTION_DAYS`), so download any you need to keep. New ones stop being saved if the folder reaches `SNAPSHOT_QUOTA_MB`.
 - Crowd counts are a lower bound in packed scenes: the person model was fine-tuned on everyday scenes, not crowds, and misses people whose bodies are hidden. Dense counting roughly doubles what it finds, but a photo of about 50 people still gave only 14 to 22. Accuracy on this project's own footage is not measured yet.
-- Weapon accuracy depends on the weapon model's training data (a public CCTV dataset, one merged `weapon` class) and is not yet measured on this project's footage; expect false positives and misses.
+- Weapon accuracy depends on the weapon model's training data (a public CCTV dataset, one merged `weapon` class). It has only had a small check on this project's own pictures (see [Weapon detection](#-weapon-detection)), and the settings were tuned on those same pictures, so expect false positives and misses.
 - SMS needs an Android phone online with the TextBee app; the free plan allows 50 texts a day and 300 a month, and an accepted message is not guaranteed to be delivered. The daily SMS counter resets when the backend restarts.
 - Inference runs on the CPU unless a CUDA build of PyTorch is installed, so speed depends on the machine and detection size.
 - The zone editor and upload flow are manually tested, with no automated browser tests in the repo yet.
